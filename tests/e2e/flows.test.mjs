@@ -277,7 +277,8 @@ export default [
       eq(await box.locator("li").count(), 1, "one listed email");
       assert((await box.innerText()).includes("可能是詐騙"), "heading text kept");
       const bg = await box.evaluate((el) => getComputedStyle(el).backgroundColor);
-      eq(bg, "rgb(255, 244, 184)", "yellow background from the stylesheet");
+      eq(await box.evaluate((el) => getComputedStyle(el).color), "rgb(255, 216, 77)", "bright yellow text from the stylesheet");
+      eq(bg, "rgb(46, 40, 16)", "dark background so the yellow text reads");
       eq(await app.page.locator(".scam-alert").count(), 2, "in the brief and pinned on top");
       eq(await app.page.evaluate(() => document.getElementById("view").firstElementChild.id), "pinned-alerts", "pinned copy is the first thing on the page");
       eq(await app.page.evaluate(() => document.querySelector("#sec-brief h2 + .scam-alert") !== null), true, "first thing inside the brief too");
