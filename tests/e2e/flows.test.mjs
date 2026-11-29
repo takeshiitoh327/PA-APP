@@ -268,6 +268,40 @@ export default [
     }
   ),
 
+  flow(
+    "a possible-scam block in the brief shows pinned at the top in yellow",
+    async (app) => {
+      await app.goto("#/brief/2026-11-04");
+      const box = app.page.locator("#pinned-alerts .scam-alert");
+      await box.waitFor({ timeout: 8000 });
+      eq(await box.locator("li").count(), 1, "one listed email");
+      assert((await box.innerText()).includes("可能是詐騙"), "heading text kept");
+      const bg = await box.evaluate((el) => getComputedStyle(el).backgroundColor);
+      eq(bg, "rgb(255, 244, 184)", "yellow background from the stylesheet");
+      eq(await app.page.locator(".scam-alert").count(), 2, "in the brief and pinned on top");
+      eq(await app.page.evaluate(() => document.getElementById("view").firstElementChild.id), "pinned-alerts", "pinned copy is the first thing on the page");
+      eq(await app.page.evaluate(() => document.querySelector("#sec-brief h2 + .scam-alert") !== null), true, "first thing inside the brief too");
+    },
+    {
+      files: {
+        ...FIXTURES,
+        "briefs/2026-11-04.md": `# 晨報 — 2026 年 11 月 4 日（星期三）
+
+<div class="scam-alert">
+<p><strong>⚠️ 可能是詐騙（1 封）：不要點信裡的連結、不要加信裡的 LINE、不要打信裡的電話</strong></p>
+<ul>
+<li>某商店（bulk-mail 網域） | 定期購 12 期核對 | 寄件網域不是商店官網，要你加不明 LINE | 打官網上的客服電話確認</li>
+</ul>
+</div>
+
+## 行程
+### 今天 11/4（星期三）
+- 沒有行程
+`,
+      },
+    }
+  ),
+
   flow("offline: entries queue on the phone and upload when back online", async (app) => {
     await app.goto("#/log/2026-11-04");
     await app.page.waitForSelector("#entry-form");

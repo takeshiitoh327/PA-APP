@@ -1,4 +1,7 @@
 :root {
+  --alert-bg: #fff4b8;
+  --alert-text: #5c4600;
+  --alert-border: #f0c419;
   color-scheme: light;
   --bg: #f6f5f2;
   --surface: #fcfcfb;
@@ -29,6 +32,9 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --alert-bg: #3a3110;
+    --alert-text: #ffd84d;
+    --alert-border: #d9ad00;
     --bg: #121211;
     --surface: #1a1a19;
     --surface-2: #262624;
@@ -56,6 +62,9 @@
   }
 }
 :root[data-theme="dark"] {
+  --alert-bg: #3a3110;
+  --alert-text: #ffd84d;
+  --alert-border: #d9ad00;
   color-scheme: dark;
   --bg: #121211;
   --surface: #1a1a19;
@@ -476,3 +485,11 @@ h3.sub { font-size: .9rem; margin: 14px 0 6px; color: var(--muted, #999); font-w
 .est-table tr.est-total th, .est-table tr.est-total td { font-weight: 700; font-size: 1rem; }
 .repair-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .repair.editing .form-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* Possible-scam block that the brief and review pin to the top. */
+.scam-alert { background: var(--alert-bg); color: var(--alert-text); border-left: 4px solid var(--alert-border); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; }
+.scam-alert p { margin: 0 0 6px; }
+.scam-alert ul { margin: 0; padding-left: 20px; }
+.scam-alert li { margin: 4px 0; }
+.scam-alert .scam-src { margin: 6px 0 0; font-size: .85rem; }
+.scam-alert .scam-src a { color: inherit; }

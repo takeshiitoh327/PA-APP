@@ -27,7 +27,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.85";
+const APP_VERSION = "V0.86";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -485,8 +485,27 @@ async function viewToday(date, focus) {
     <h2>晚上回顧</h2>
     ${review ? renderMarkdown(review) : `<p class="muted">${isToday ? "晚上回顧還沒產生（每天 20:30 後）。" : "這天沒有晚上回顧。"}</p>`}
   </section>`;
+  pinScamAlerts();
   if (focus) document.getElementById(`sec-${focus}`)?.scrollIntoView({ block: "start" });
   if (isToday) loadWeather(date, day);
+}
+
+// The brief and review put possible-scam mail in a yellow .scam-alert block;
+// copy those blocks to the very top of the page so they are seen first.
+function pinScamAlerts() {
+  const found = [
+    ["brief", "晨報"],
+    ["review", "晚上回顧"],
+  ].flatMap(([id, label]) => [...view.querySelectorAll(`#sec-${id} .scam-alert`)].map((el) => [id, label, el]));
+  if (!found.length) return;
+  const pin = document.createElement("div");
+  pin.id = "pinned-alerts";
+  for (const [id, label, el] of found) {
+    const copy = el.cloneNode(true);
+    copy.insertAdjacentHTML("beforeend", `<p class="scam-src"><a href="#/${id}/${view.querySelector(".date-btn")?.dataset.calOpen || ""}">在${label}中查看</a></p>`);
+    pin.append(copy);
+  }
+  view.prepend(pin);
 }
 
 // Shows today's weather and, the first time each day, writes it to the log.
