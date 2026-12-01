@@ -27,7 +27,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.89";
+const APP_VERSION = "V0.90";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -1068,12 +1068,12 @@ function brushReminder(entries, today) {
 }
 
 const HEALTH_TABS = [
-  ["gym", "🏋️ 健身"],
+  ["gym", "🏃 運動"],
   ["sleep", "😴 睡眠"],
   ["brush", "🪥 牙刷"],
 ];
 const HEALTH_TAB_KEY = "pa-app.health-tab";
-let gymMonth = null; // "YYYY-MM" shown on the 健身 calendar
+let gymMonth = null; // "YYYY-MM" shown on the 運動 calendar
 let sleepMode = "week";
 let sleepRef = null; // a date inside the week or month shown on 睡眠
 
@@ -1255,8 +1255,6 @@ function healthSleep(entries) {
   <div class="tiles">
     <div class="tile"><span>平均睡眠</span><strong>${cur ? formatDuration(cur.avg) : "—"}</strong>${delta()}</div>
     <div class="tile"><span>記錄</span><strong>${cur ? cur.nights : 0}<small> 晚</small></strong></div>
-    <div class="tile"><span>平均就寢</span><strong>${cur ? cur.avgBed : "—"}</strong></div>
-    <div class="tile"><span>平均起床</span><strong>${cur ? cur.avgWake : "—"}</strong></div>
   </div>
   <section class="card"><h2>每晚睡眠</h2>${
     cur

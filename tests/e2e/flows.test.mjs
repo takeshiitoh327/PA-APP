@@ -346,7 +346,7 @@ export default [
     assert(app.gh.files[LOG].includes("剛存的紀錄") && app.gh.files[LOG].includes("第二筆"), "second save overwrote the first");
   }),
   flow(
-    "health tabs: 健身 calendar and stats, 睡眠 weekly and monthly bar charts",
+    "health tabs: 運動 calendar and stats, 睡眠 weekly and monthly bar charts",
     async (app) => {
       await app.goto("#/health");
       await app.page.waitForSelector(".gym-cal");
@@ -360,7 +360,9 @@ export default [
       await app.page.click("a[href='#/health/sleep']");
       await app.page.waitForSelector("#sleep-mode");
       let text = await app.page.locator("#view").innerText();
-      assert(text.includes("6h30m") && text.includes("00:00") && text.includes("06:30"), `week averages:\n${text}`);
+      assert(text.includes("6h30m"), `week average:\n${text}`);
+      assert(!text.includes("平均就寢") && !text.includes("平均起床"), "bedtime and wake tiles are gone");
+      assert((await app.page.locator(".stats-switch a.on").first().innerText()).includes("睡眠"), "sleep tab is on");
       eq(await app.page.locator(".card:has-text('每晚睡眠') svg path").count(), 2, "one bar per recorded night");
       await app.page.click("[data-mode=month]");
       await app.page.waitForSelector("text=2026 年 11 月");
