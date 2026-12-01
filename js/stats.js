@@ -147,7 +147,7 @@ export function summarize(days, entries, start, end, today) {
 }
 
 // Average of clock times around midnight: 23:30 and 00:30 average to 00:00.
-function avgClock(times) {
+export function avgClock(times) {
   const mins = times.map((t) => {
     const [h, m] = t.split(":").map(Number);
     return (h < 12 ? h + 24 : h) * 60 + m;
@@ -196,4 +196,54 @@ export function projectSummary(entries, start, end, phases) {
   for (const p of list) p.entries.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   untrackedEntries.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   return { list, total: list.reduce((a, p) => a + p.hours, 0), untracked, untrackedCount, untrackedEntries };
+}
+
+// Sleep per wake-up date: total hours, and the bedtime, wake time and
+// quality of the longest sleep that day (naps add to the total only).
+export function sleepNights(entries) {
+  const out = new Map();
+  for (const e of entries) {
+    if (e.category !== "sleep" || !e.hours) continue;
+    const n = out.get(e.date) || { date: e.date, hours: 0, main: null };
+    n.hours += e.hours;
+    if (!n.main || e.hours > n.main.hours) n.main = e;
+    out.set(e.date, n);
+  }
+  for (const n of out.values()) {
+    const [h, m] = n.main.time.split(":").map(Number);
+    const w = Math.round(h * 60 + m + n.main.hours * 60) % (24 * 60);
+    n.bed = n.main.time;
+    n.wake = `${String(Math.floor(w / 60)).padStart(2, "0")}:${String(w % 60).padStart(2, "0")}`;
+    n.q = n.main.metrics && n.main.metrics.sleep_q ? String(n.main.metrics.sleep_q) : "";
+    delete n.main;
+  }
+  return out;
+}
+
+// Average sleep over the nights recorded in [start, end].
+export function sleepSummary(nights, start, end) {
+  const sel = [...nights.values()].filter((n) => n.date >= start && n.date <= end);
+  if (!sel.length) return null;
+  const quality = {};
+  for (const n of sel) if (n.q) quality[n.q] = (quality[n.q] || 0) + 1;
+  return {
+    nights: sel.length,
+    avg: sel.reduce((a, n) => a + n.hours, 0) / sel.length,
+    avgBed: avgClock(sel.map((n) => n.bed)),
+    avgWake: avgClock(sel.map((n) => n.wake)),
+    quality,
+  };
+}
+
+// Exercise sessions grouped by date: [{type, hours, text}].
+export function exerciseDays(entries) {
+  const out = new Map();
+  for (const e of entries) {
+    if (e.category !== "exercise") continue;
+    const type = e.tags.find((t) => !["done", "dropped", "moved"].includes(t)) || "other";
+    if (!out.has(e.date)) out.set(e.date, []);
+    out.get(e.date).push({ type, hours: e.hours || 0, time: e.time });
+  }
+  for (const list of out.values()) list.sort((a, b) => a.time.localeCompare(b.time));
+  return out;
 }

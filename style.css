@@ -493,3 +493,18 @@ h3.sub { font-size: .9rem; margin: 14px 0 6px; color: var(--muted, #999); font-w
 .scam-alert li { margin: 4px 0; }
 .scam-alert .scam-src { margin: 6px 0 0; font-size: .85rem; }
 .scam-alert .scam-src a { color: inherit; }
+
+/* Health: exercise calendar and sleep charts */
+.gym-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.gym-cal-head { text-align: center; font-size: .75rem; color: var(--muted); padding-bottom: 2px; }
+.gym-cal-day { min-height: 48px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 4px 2px; overflow: hidden; }
+.gym-cal-day .gym-cal-n { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.gym-cal-day .gym-cal-t { font-size: .68rem; line-height: 1.2; margin-top: 2px; white-space: nowrap; }
+.gym-cal-day.on { background: color-mix(in srgb, var(--series-3) 28%, var(--surface)); cursor: pointer; }
+.gym-cal-day.on .gym-cal-n { font-weight: 700; }
+.gym-cal-day.today { outline: 2px solid var(--accent); outline-offset: -2px; }
+.gym-cal-day.future { opacity: .45; }
+.chart .avg-line { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.legend .avg-key { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--text-2); }
+#sleep-mode { margin-bottom: 10px; }
+.icon-btn:disabled { opacity: .3; }

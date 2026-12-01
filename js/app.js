@@ -27,8 +27,8 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.88";
-import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween } from "./stats.js";
+const APP_VERSION = "V0.89";
+import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
 const TZ = "Asia/Taipei";
@@ -1064,7 +1064,36 @@ function brushReminder(entries, today) {
   if (!last) return "";
   const used = daysBetween(last.date, today);
   if (used < BRUSH_DAYS) return "";
-  return `<section class="card notice"><p>🪥 電動牙刷刷頭已經用了 ${used} 天，該換了。<a href="#/health">換好記一下</a></p></section>`;
+  return `<section class="card notice"><p>🪥 電動牙刷刷頭已經用了 ${used} 天，該換了。<a href="#/health/brush">換好記一下</a></p></section>`;
+}
+
+const HEALTH_TABS = [
+  ["gym", "🏋️ 健身"],
+  ["sleep", "😴 睡眠"],
+  ["brush", "🪥 牙刷"],
+];
+const HEALTH_TAB_KEY = "pa-app.health-tab";
+let gymMonth = null; // "YYYY-MM" shown on the 健身 calendar
+let sleepMode = "week";
+let sleepRef = null; // a date inside the week or month shown on 睡眠
+
+function healthTab() {
+  const sub = location.hash.split("/")[2];
+  if (HEALTH_TABS.some(([k]) => k === sub)) {
+    try {
+      localStorage.setItem(HEALTH_TAB_KEY, sub);
+    } catch {}
+    return sub;
+  }
+  try {
+    const saved = localStorage.getItem(HEALTH_TAB_KEY);
+    if (HEALTH_TABS.some(([k]) => k === saved)) return saved;
+  } catch {}
+  return "gym";
+}
+
+function healthSwitch(on) {
+  return `<div class="segmented stats-switch">${HEALTH_TABS.map(([k, l]) => `<a href="#/health/${k}" class="${on === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
 }
 
 async function viewHealth() {
@@ -1072,13 +1101,200 @@ async function viewHealth() {
   titleEl.textContent = "健康";
   loading();
   const { entries } = await allLogs();
+  const tab = healthTab();
+  if (seq !== routeSeq) return; // the user moved on while this page was loading
+  if (tab === "gym") return healthGym(entries);
+  if (tab === "sleep") return healthSleep(entries);
+  return healthBrush(entries);
+}
+
+const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+const md = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8), 10)}`;
+const weekdayOf = (d) => WEEKDAYS[(new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7];
+const monthEnd = (m) => resolveRange("month", `${m}-01`)[1];
+const shiftMonth = (m, n) => {
+  const d = new Date(`${m}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
+};
+
+function healthGym(entries) {
+  const today = todayTaipei();
+  const thisMonth = today.slice(0, 7);
+  if (!gymMonth || gymMonth > thisMonth) gymMonth = thisMonth;
+  const start = `${gymMonth}-01`;
+  const end = monthEnd(gymMonth);
+  const days = exerciseDays(entries);
+  const sessions = [...days.entries()].filter(([d]) => d >= start && d <= end);
+  const all = sessions.flatMap(([, l]) => l);
+  const hours = all.reduce((a, x) => a + x.hours, 0);
+  const byType = {};
+  for (const x of all) {
+    byType[x.type] = byType[x.type] || { n: 0, h: 0 };
+    byType[x.type].n++;
+    byType[x.type].h += x.hours;
+  }
+  const lastGym = [...days.entries()].filter(([d, l]) => d <= today && l.some((x) => x.type === "gym")).map(([d]) => d).sort().pop();
+  const soFar = gymMonth === thisMonth ? parseInt(today.slice(8), 10) : parseInt(end.slice(8), 10);
+  const dayText = (d) => (days.get(d) || []).map((x) => `${EXERCISE_LABEL[x.type] || x.type}${x.hours ? ` ${formatDuration(x.hours)}` : ""}`).join("、");
+
+  // Calendar: Monday first, blank cells before the 1st.
+  const lead = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
+  let cells = WEEKDAYS.map((w) => `<div class="gym-cal-head">${w}</div>`).join("") + `<div class="gym-cal-blank"></div>`.repeat(lead);
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const list = days.get(d) || [];
+    const n = parseInt(d.slice(8), 10);
+    const types = [...new Set(list.map((x) => x.type))];
+    const cls = ["gym-cal-day", list.length ? "on" : "", d === today ? "today" : "", d > today ? "future" : ""].filter(Boolean).join(" ");
+    const tip = list.length ? `${md(d)}（${weekdayOf(d)}）${dayText(d)}` : "";
+    cells += `<div class="${cls}"${tip ? ` data-tip="${esc(tip)}"` : ""}><span class="gym-cal-n">${n}</span>${
+      types.length ? `<span class="gym-cal-t">${esc(types.length > 1 ? types.map((t) => (EXERCISE_LABEL[t] || t)[0]).join("") : EXERCISE_LABEL[types[0]] || types[0])}</span>` : ""
+    }</div>`;
+  }
+
+  // Weekly hours for the 12 weeks up to the end of the shown month (or this week).
+  const lastWeek = resolveRange("week", end < today ? end : today)[0];
+  const weeks = [];
+  for (let i = 11; i >= 0; i--) {
+    const ws = addDays(lastWeek, -7 * i);
+    const we = addDays(ws, 6);
+    const list = [...days.entries()].filter(([d]) => d >= ws && d <= we).flatMap(([, l]) => l);
+    const h = list.reduce((a, x) => a + x.hours, 0);
+    weeks.push({ label: md(ws), value: h, tip: `${md(ws)}–${md(we)}：${list.length ? `${list.length} 次・${formatDuration(h)}` : "沒有運動"}` });
+  }
+
+  view.innerHTML = `${healthSwitch("gym")}
+  <div class="datenav">
+    <button type="button" class="icon-btn" data-month="-1" aria-label="上個月">‹</button>
+    <strong>${gymMonth.slice(0, 4)} 年 ${parseInt(gymMonth.slice(5), 10)} 月</strong>
+    <button type="button" class="icon-btn" data-month="1" aria-label="下個月" ${gymMonth >= thisMonth ? "disabled" : ""}>›</button>
+  </div>
+  <section class="card"><div class="gym-cal">${cells}</div><p class="muted hint">點有運動的日子看內容。記錄運動：日誌 → 快速記錄 → 🏃 運動。</p></section>
+  <div class="tiles">
+    <div class="tile"><span>運動天數</span><strong>${sessions.length}<small> / ${soFar} 天</small></strong></div>
+    <div class="tile"><span>運動次數</span><strong>${all.length}<small> 次</small></strong></div>
+    <div class="tile"><span>總時數</span><strong>${hours ? formatDuration(hours) : "0"}</strong></div>
+    <div class="tile"><span>距上次重訓</span><strong>${lastGym ? `${daysBetween(lastGym, today)}<small> 天</small>` : "—"}</strong></div>
+  </div>
+  ${
+    all.length
+      ? `<section class="card"><h2>運動項目</h2>${barList(
+          Object.entries(byType)
+            .sort((a, b) => b[1].h - a[1].h || b[1].n - a[1].n)
+            .map(([t, v]) => ({ label: EXERCISE_LABEL[t] || t, color: seriesVar("exercise"), value: v.h || v.n / 100, text: `${v.h ? formatDuration(v.h) + "・" : ""}${v.n} 次` }))
+        )}</section>`
+      : `<section class="card"><p class="muted">這個月還沒有運動紀錄。</p></section>`
+  }
+  <section class="card"><h2>每週運動時數（最近 12 週）</h2>${barChart(weeks, { color: seriesVar("exercise"), label: "每週運動時數長條圖" })}</section>`;
+
+  view.querySelectorAll("[data-month]").forEach((b) =>
+    b.addEventListener("click", () => {
+      gymMonth = shiftMonth(gymMonth, Number(b.dataset.month));
+      healthGym(entries);
+    })
+  );
+  bindTips(view);
+}
+
+const SLEEP_COLOR = { 1: "var(--series-3)", 2: "var(--series-1)", 3: "var(--series-8)", "": "var(--series-7)" };
+
+function healthSleep(entries) {
+  const today = todayTaipei();
+  if (!sleepRef || sleepRef > today) sleepRef = today;
+  const nights = sleepNights(entries);
+  const [start, end] = resolveRange(sleepMode, sleepRef);
+  const [ps, pe] = previousRange(sleepMode, start, end);
+  const cur = sleepSummary(nights, start, end);
+  const prev = sleepSummary(nights, ps, pe);
+  const isNow = end >= today;
+  const title = sleepMode === "week" ? `${md(start)} – ${md(end)}` : `${start.slice(0, 4)} 年 ${parseInt(start.slice(5, 7), 10)} 月`;
+
+  const perNight = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const n = nights.get(d);
+    perNight.push({
+      label: sleepMode === "week" ? weekdayOf(d) : String(parseInt(d.slice(8), 10)),
+      value: n ? n.hours : 0,
+      color: SLEEP_COLOR[n ? n.q : ""],
+      tip: n
+        ? `${md(d)}（${weekdayOf(d)}）${formatDuration(n.hours)}・${n.bed}–${n.wake}${n.q ? `・${sleepQualityLabel(n.q)}` : ""}`
+        : `${md(d)}（${weekdayOf(d)}）${d > today ? "還沒到" : "沒有紀錄"}`,
+    });
+  }
+
+  // Average per week or month, 12 periods up to the one shown.
+  const trend = [];
+  for (let i = 11; i >= 0; i--) {
+    const ref = sleepMode === "week" ? addDays(start, -7 * i) : `${shiftMonth(start.slice(0, 7), -i)}-01`;
+    const [a, b] = resolveRange(sleepMode, ref);
+    const s = sleepSummary(nights, a, b);
+    const label = sleepMode === "week" ? md(a) : `${parseInt(a.slice(5, 7), 10)}月`;
+    trend.push({
+      label,
+      value: s ? s.avg : 0,
+      tip: `${sleepMode === "week" ? `${md(a)}–${md(b)}` : `${a.slice(0, 4)} 年 ${label}`}：${s ? `平均 ${formatDuration(s.avg)}（${s.nights} 晚）` : "沒有紀錄"}`,
+    });
+  }
+
+  const delta = () => {
+    if (!cur || !prev) return "";
+    const d = Math.round((cur.avg - prev.avg) * 60);
+    if (!d) return `<span class="delta">與上${sleepMode === "week" ? "週" : "月"}相同</span>`;
+    return `<span class="delta">${d > 0 ? "▲" : "▼"} ${formatDuration(Math.abs(d) / 60)} vs 上${sleepMode === "week" ? "週" : "月"}</span>`;
+  };
+  const rated = cur ? Object.values(cur.quality).reduce((a, b) => a + b, 0) : 0;
+  const unit = sleepMode === "week" ? "週" : "月";
+
+  view.innerHTML = `${healthSwitch("sleep")}
+  <div class="segmented" id="sleep-mode">${[["week", "每週"], ["month", "每月"]].map(([k, l]) => `<button type="button" data-mode="${k}" class="${sleepMode === k ? "on" : ""}">${l}</button>`).join("")}</div>
+  <div class="datenav">
+    <button type="button" class="icon-btn" data-step="-1" aria-label="上一${unit}">‹</button>
+    <strong>${title}</strong>
+    <button type="button" class="icon-btn" data-step="1" aria-label="下一${unit}" ${isNow ? "disabled" : ""}>›</button>
+  </div>
+  <div class="tiles">
+    <div class="tile"><span>平均睡眠</span><strong>${cur ? formatDuration(cur.avg) : "—"}</strong>${delta()}</div>
+    <div class="tile"><span>記錄</span><strong>${cur ? cur.nights : 0}<small> 晚</small></strong></div>
+    <div class="tile"><span>平均就寢</span><strong>${cur ? cur.avgBed : "—"}</strong></div>
+    <div class="tile"><span>平均起床</span><strong>${cur ? cur.avgWake : "—"}</strong></div>
+  </div>
+  <section class="card"><h2>每晚睡眠</h2>${
+    cur
+      ? `${barChart(perNight, { avg: cur.avg, label: "每晚睡眠長條圖" })}<div class="legend"><span><i class="avg-key"></i>平均 ${formatDuration(cur.avg)}</span>${
+          rated
+            ? `${SLEEP_QUALITY.map(([v, l]) => `<span><i style="background:${SLEEP_COLOR[v]}"></i>${l} ${cur.quality[v] || 0}</span>`).join("")}${
+                rated < cur.nights ? `<span><i style="background:${SLEEP_COLOR[""]}"></i>沒填狀況 ${cur.nights - rated}</span>` : ""
+              }`
+            : ""
+        }</div>`
+      : `<p class="muted">這${unit}沒有睡眠紀錄。記錄睡眠：日誌 → 快速記錄 → 😴 睡眠。</p>`
+  }</section>
+  <section class="card"><h2>每${unit}平均（最近 12 ${unit === "週" ? "週" : "個月"}）</h2>${barChart(trend, { color: SLEEP_COLOR[""], label: `每${unit}平均睡眠長條圖` })}</section>`;
+
+  document.getElementById("sleep-mode").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-mode]");
+    if (!b || b.dataset.mode === sleepMode) return;
+    sleepMode = b.dataset.mode;
+    healthSleep(entries);
+  });
+  view.querySelectorAll("[data-step]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const n = Number(b.dataset.step);
+      sleepRef = sleepMode === "week" ? addDays(start, 7 * n) : `${shiftMonth(start.slice(0, 7), n)}-01`;
+      healthSleep(entries);
+    })
+  );
+  view.querySelectorAll(".chart-scroll").forEach((el) => (el.scrollLeft = el.scrollWidth));
+  bindTips(view);
+}
+
+function healthBrush(entries) {
   const today = todayTaipei();
   const changes = brushChanges(entries);
   const last = changes[0];
   const used = last ? daysBetween(last.date, today) : null;
   const left = last ? BRUSH_DAYS - used : null;
-  if (seq !== routeSeq) return; // the user moved on while this page was loading
-  view.innerHTML = `
+  view.innerHTML = `${healthSwitch("brush")}
   <section class="card" id="brush-card">
     <h2>🪥 電動牙刷刷頭</h2>
     ${
@@ -2008,6 +2224,29 @@ function roundedTop(x, y, w, h, r) {
   if (h <= 0) return "";
   r = Math.min(r, h, w / 2);
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+// One bar per item (hours), with an optional dashed average line.
+function barChart(items, { color, avg = null, label = "" } = {}) {
+  const max = Math.max(...items.map((x) => x.value), avg || 0, 1);
+  const top = Math.ceil(max);
+  const W = items.length > 14 && items.length <= 31 ? 330 : Math.max(300, items.length * 22);
+  const H = 160;
+  const pad = { l: 28, b: 20, t: 10 };
+  const step = (W - pad.l) / items.length;
+  const bw = Math.min(items.length <= 12 ? 26 : 18, step - (step < 14 ? 3 : 4));
+  const y = (h) => H - pad.b - (h / top) * (H - pad.b - pad.t);
+  const ticks = [0, Math.round(top / 2), top];
+  let out = ticks.map((t) => `<line class="grid" x1="${pad.l}" x2="${W}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 4}" y="${y(t) + 3}" text-anchor="end">${t}</text>`).join("");
+  const every = Math.ceil(items.length / 10);
+  items.forEach((it, i) => {
+    const x = pad.l + i * step + (step - bw) / 2;
+    if (it.value > 0) out += `<path d="${roundedTop(x, y(it.value), bw, y(0) - y(it.value), 3)}" fill="${it.color || color}"/>`;
+    out += `<rect class="hit" x="${pad.l + i * step}" y="${pad.t}" width="${step}" height="${H - pad.b - pad.t}" data-tip="${esc(it.tip)}"/>`;
+    if ((items.length - 1 - i) % every === 0) out += `<text class="axis" x="${x + bw / 2}" y="${H - 5}" text-anchor="middle">${esc(it.label)}</text>`;
+  });
+  if (avg) out += `<line class="avg-line" x1="${pad.l}" x2="${W}" y1="${y(avg)}" y2="${y(avg)}"/>`;
+  return `<div class="chart-scroll"><svg class="chart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">${out}</svg></div>`;
 }
 
 function heatmap(entries, today) {

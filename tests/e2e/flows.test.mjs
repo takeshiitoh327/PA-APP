@@ -345,4 +345,46 @@ export default [
     await waitPuts(app, 2);
     assert(app.gh.files[LOG].includes("剛存的紀錄") && app.gh.files[LOG].includes("第二筆"), "second save overwrote the first");
   }),
+  flow(
+    "health tabs: 健身 calendar and stats, 睡眠 weekly and monthly bar charts",
+    async (app) => {
+      await app.goto("#/health");
+      await app.page.waitForSelector(".gym-cal");
+      const on = await app.page.locator(".gym-cal-day.on .gym-cal-n").allTextContents();
+      eq(on, ["3", "4"], "days with exercise are marked");
+      assert((await app.page.locator(".gym-cal-day.today").innerText()).includes("重訓"), "today's cell names the exercise");
+      const tiles = await app.page.locator(".tile").allInnerTexts();
+      assert(tiles[0].replace(/\s+/g, " ").includes("2 / 4"), `exercise days tile: ${tiles[0]}`);
+      assert(tiles[3].replace(/\s+/g, "").includes("0天"), `days since gym tile: ${tiles[3]}`);
+
+      await app.page.click("a[href='#/health/sleep']");
+      await app.page.waitForSelector("#sleep-mode");
+      let text = await app.page.locator("#view").innerText();
+      assert(text.includes("6h30m") && text.includes("00:00") && text.includes("06:30"), `week averages:\n${text}`);
+      eq(await app.page.locator(".card:has-text('每晚睡眠') svg path").count(), 2, "one bar per recorded night");
+      await app.page.click("[data-mode=month]");
+      await app.page.waitForSelector("text=2026 年 11 月");
+      eq(await app.page.locator(".card:has-text('每晚睡眠') svg .hit").count(), 30, "one slot per day of the month");
+      await app.page.click("[data-step='-1']");
+      await app.page.waitForSelector("text=這月沒有睡眠紀錄");
+
+      await app.goto("#/today");
+      await app.goto("#/health");
+      await app.page.waitForSelector("#sleep-mode"); // the last tab is remembered
+      await app.page.click("a[href='#/health/brush']");
+      await app.page.waitForSelector("#brush-form");
+      text = await app.page.locator("#view").innerText();
+      assert(!/undefined|NaN/.test(text), text);
+      eq(app.gh.puts.length, 0, "viewing health tabs must not write anything");
+    },
+    {
+      files: {
+        ...FIXTURES,
+        "logs/2026-11.md": FIXTURES["logs/2026-11.md"]
+          .replace("- 09:15 · work", "- 23:30 · sleep · 7h · 睡眠・佳 [sleep_q=1]\n- 09:15 · work")
+          .replace("- 08:00 · work", "- 00:30 · sleep · 6h · 睡眠\n- 08:00 · work")
+          .concat("- 19:00 · exercise · 1h · 重訓 #gym\n"),
+      },
+    }
+  ),
 ];
