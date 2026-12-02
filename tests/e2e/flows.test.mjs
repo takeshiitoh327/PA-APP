@@ -55,6 +55,14 @@ export default [
       assert(t.trim().length > 0, `${hash} is empty`);
       assert(!/undefined|NaN|\[object Object\]/.test(t), `${hash} shows undefined/NaN:\n${t.slice(0, 400)}`);
     }
+    await app.goto("#/doms");
+    await app.page.waitForSelector("polygon.m");
+    eq(
+      await app.page.$$eval('.body-map[data-side="front"] .side-tag', (ts) => ts.map((t) => t.textContent).join("")),
+      "右左",
+      "front map: 右 on the left, 左 on the right (mirror view)"
+    );
+    eq(await app.page.$$eval('.body-map[data-side="back"] .side-tag', (ts) => ts.length), 0, "back map has no side tags");
     eq(app.gh.puts.length, 0, "opening pages must not write anything");
   }),
 

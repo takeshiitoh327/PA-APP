@@ -27,7 +27,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.90";
+const APP_VERSION = "V0.91";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -1037,7 +1037,11 @@ function muscleSvg(shapes, levels, label, side, hidden) {
         ? `<polygon class="m lv${levels[k] || 0}" data-m="${k}" points="${pts}"><title>${esc(MUSCLE_LABEL[k])}</title></polygon>`
         : `<polygon class="m-off" points="${pts}"/>`
     )
-    .join("")}</svg></figure>`;
+    .join("")}${
+    side === "front" // mirror view: the figure's right side is on the viewer's left
+      ? `<text class="side-tag" x="6" y="14" aria-hidden="true">右</text><text class="side-tag" x="94" y="14" aria-hidden="true">左</text>`
+      : ""
+  }</svg></figure>`;
 }
 
 const DOMS_SIDE_KEY = "pa-app.doms-side";
