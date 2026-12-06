@@ -30,7 +30,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.97";
+const APP_VERSION = "V0.98";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -1460,6 +1460,13 @@ function habitsCard(entries, date, targets, plan) {
       : d.status === "past"
       ? `<span class="hb miss" title="沒有紀錄">✗</span>`
       : `<span class="hb todo">○</span>`;
+  // Reading has no daily target: a day without reading is not a miss.
+  const readCell = (d) =>
+    d.readingMinutes
+      ? `<span class="hb on read" data-tip="${esc(`${md(d.date)}（${d.weekdayZh}）閱讀 ${d.readingMinutes} 分`)}">✓</span>`
+      : d.status === "past"
+      ? `<span class="hb rest" title="沒有閱讀">·</span>`
+      : `<span class="hb todo">○</span>`;
   const head = w.days.map((d) => `<span class="hh${d.date === today ? " now" : ""}">${d.weekdayZh}</span>`).join("");
   const td = w.days.find((d) => d.date === today);
   const hints = [];
@@ -1468,9 +1475,9 @@ function habitsCard(entries, date, targets, plan) {
   }
   if (td && !td.meditated) hints.push(`${w.targets.meditationTime || "晚上"} 冥想`);
   return `<section class="card habits" id="sec-habits">
-    <div class="card-head"><h2>運動・冥想 <small class="muted">${md(w.start)}–${md(w.end)}</small></h2><a class="btn small" href="#/weekly">📅 週回顧</a></div>
-    <div class="habit-grid"><span class="hl"></span>${head}<span class="hl">運動</span>${w.days.map(exCell).join("")}<span class="hl">冥想</span>${w.days.map(medCell).join("")}</div>
-    <p class="muted totals">運動 ${w.exercise.sessions}/${w.targets.sessions}（重訓 ${w.exercise.gym}/${w.targets.gym}）・冥想 ${w.meditation.days}/${w.meditation.daysSoFar} 天${w.meditation.streak > 1 ? `・連續 ${w.meditation.streak} 天` : ""}</p>
+    <div class="card-head"><h2>運動・冥想・閱讀 <small class="muted">${md(w.start)}–${md(w.end)}</small></h2><a class="btn small" href="#/weekly">📅 週回顧</a></div>
+    <div class="habit-grid"><span class="hl"></span>${head}<span class="hl">運動</span>${w.days.map(exCell).join("")}<span class="hl">冥想</span>${w.days.map(medCell).join("")}<span class="hl">閱讀</span>${w.days.map(readCell).join("")}</div>
+    <p class="muted totals">運動 ${w.exercise.sessions}/${w.targets.sessions}（重訓 ${w.exercise.gym}/${w.targets.gym}）・冥想 ${w.meditation.days}/${w.meditation.daysSoFar} 天${w.meditation.streak > 1 ? `・連續 ${w.meditation.streak} 天` : ""}・閱讀 ${w.reading.days} 天${w.reading.minutes ? `（${w.reading.minutes} 分）` : ""}</p>
     ${
       date === today
         ? `${hints.length ? `<p class="habit-hint">${esc(hints.join("・"))}</p>` : ""}<div class="chips"><a class="chip" href="#/log/${today}" data-open-quick="exercise">🏃 記運動</a><a class="chip" href="#/habits/meditation">🧘 冥想</a><a class="chip" href="#/habits/reading">📖 閱讀</a><a class="chip" href="#/habits/exercise">🗓️ 週計劃</a></div>`

@@ -60,6 +60,7 @@ export function habitWeek(entries, ref, today, targets, plan = new Map()) {
     const date = addDays(start, i);
     const ex = entries.filter((e) => e.date === date && e.category === "exercise");
     const med = entries.filter((e) => e.date === date && e.category === "meditation");
+    const read = entries.filter((e) => e.date === date && e.category === "reading");
     days.push({
       date,
       key: dayKey(date),
@@ -70,6 +71,7 @@ export function habitWeek(entries, ref, today, targets, plan = new Map()) {
       gym: ex.some((e) => e.tags.includes("gym")),
       meditationMinutes: Math.round(med.reduce((a, e) => a + (e.hours || 0) * 60, 0)),
       meditated: med.length > 0,
+      readingMinutes: Math.round(read.reduce((a, e) => a + (e.hours || 0) * 60, 0)),
     });
   }
   const done = days.filter((d) => d.exercise.length);
@@ -114,6 +116,11 @@ export function habitWeek(entries, ref, today, targets, plan = new Map()) {
       daysSoFar: medDue.length,
       minutes: days.reduce((a, d) => a + d.meditationMinutes, 0),
       streak,
+    },
+    // Same as log_stats.py --habits: a reading day is a day with reading minutes.
+    reading: {
+      days: days.filter((d) => d.readingMinutes).length,
+      minutes: days.reduce((a, d) => a + d.readingMinutes, 0),
     },
   };
 }

@@ -204,18 +204,19 @@ export default [
   }),
 
   flow(
-    "today: weekly exercise and meditation card follows notes/habits.md and opens the meditation form",
+    "today: weekly exercise, meditation and reading card follows notes/habits.md and opens the meditation form",
     async (app) => {
       await app.goto("#/today");
       await app.page.waitForSelector("#sec-habits");
       const card = app.page.locator("#sec-habits");
       eq(await card.locator(".hh").allTextContents(), ["日", "一", "二", "三", "四", "五", "六"], "week starts on Sunday");
-      eq((await card.locator("h2").innerText()).replace(/\s+/g, " ").trim(), "運動・冥想 11/1–11/7", "week range");
+      eq((await card.locator("h2").innerText()).replace(/\s+/g, " ").trim(), "運動・冥想・閱讀 11/1–11/7", "week range");
       const cells = await card.locator(".hb").evaluateAll((els) => els.map((el) => el.className.replace("hb ", "")));
       eq(cells.slice(0, 7), ["miss", "miss", "on", "todo", "rest", "rest", "todo"], "exercise row");
-      eq(cells.slice(7), ["miss", "miss", "on", "todo", "todo", "todo", "todo"], "meditation row");
+      eq(cells.slice(7, 14), ["miss", "miss", "on", "todo", "todo", "todo", "todo"], "meditation row");
+      eq(cells.slice(14), ["rest", "rest", "on read", "todo", "todo", "todo", "todo"], "reading row: no target, so no misses");
       const text = (await card.innerText()).replace(/\s+/g, " ");
-      assert(text.includes("運動 1/5（重訓 0/2）・冥想 1/3 天"), `totals:\n${text}`);
+      assert(text.includes("運動 1/5（重訓 0/2）・冥想 1/3 天・閱讀 1 天（20 分）"), `totals:\n${text}`);
       assert(text.includes("今天運動日，建議重訓（本週還差 2 次）・21:00 冥想"), `hints:\n${text}`);
       await card.locator("a[href='#/habits/meditation']").click();
       await app.page.waitForSelector("#practice-form", { timeout: 8000 });
@@ -225,7 +226,7 @@ export default [
       files: {
         ...FIXTURES,
         "notes/habits.md": "# Habits\n\n- week-starts: sun\n- exercise-days: sun, mon, tue, wed, sat\n- gym-per-week: 2\n- meditation-time: 21:00\n",
-        "logs/2026-11.md": FIXTURES["logs/2026-11.md"].replace("- 18:30 · exercise", "- 06:00 · meditation · 10m · 冥想\n- 18:30 · exercise"),
+        "logs/2026-11.md": FIXTURES["logs/2026-11.md"].replace("- 18:30 · exercise", "- 06:00 · meditation · 10m · 冥想\n- 07:00 · reading · 20m · 讀書\n- 18:30 · exercise"),
       },
     }
   ),

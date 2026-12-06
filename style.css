@@ -518,6 +518,7 @@ h3.sub { font-size: .9rem; margin: 14px 0 6px; color: var(--muted, #999); font-w
 .hb { display: flex; align-items: center; justify-content: center; height: 30px; border-radius: 8px; background: var(--surface-2); font-size: .9rem; color: var(--muted); }
 .hb.on { background: color-mix(in srgb, var(--series-3) 28%, var(--surface)); color: var(--text); font-weight: 700; cursor: pointer; }
 .hb.on.gym { background: color-mix(in srgb, var(--series-1) 26%, var(--surface)); }
+.hb.on.read { background: color-mix(in srgb, var(--series-7) 26%, var(--surface)); }
 .hb.miss { color: var(--danger); }
 .hb.rest { background: transparent; }
 .hb.todo { border: 1px dashed var(--border); background: transparent; }
