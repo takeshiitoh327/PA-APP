@@ -107,6 +107,8 @@ const DURATION_RE = /^(?:(\d+(?:\.\d+)?)h)?(?:(\d+)m)?$/;
 const TAG_RE = /(?<![\p{L}\p{N}_&])#([\p{L}\p{N}_-]+)/gu;
 const METRIC_RE = /\[([\p{L}\p{N}_-]+)=(-?\d+(?:\.\d+)?)\]/gu;
 const DUE_RE = /\(due (\d{4}-\d{2}-\d{2})\)/;
+// A postponed plan keeps its first due date as "(was due YYYY-MM-DD)".
+const WAS_DUE_RE = /\(was due \d{4}-\d{2}-\d{2}\)/g;
 const PROJECT_RE = /(?<![\p{L}\p{N}_.])@([\p{L}\p{N}_.\-]+)/u;
 // Weather lines under a day's heading: "> 天氣：" (morning reading) and
 // "> 晚上天氣：" (evening reading, after 20:30).
@@ -154,7 +156,7 @@ export function parseEntryLine(line) {
     category: m[2].toLowerCase(),
     hours,
     text,
-    plain: text.replace(TAG_RE, "").replace(METRIC_RE, "").replace(DUE_RE, "").replace(new RegExp(PROJECT_RE.source, "gu"), "").replace(/\s+/g, " ").trim(),
+    plain: text.replace(TAG_RE, "").replace(METRIC_RE, "").replace(DUE_RE, "").replace(WAS_DUE_RE, "").replace(new RegExp(PROJECT_RE.source, "gu"), "").replace(/\s+/g, " ").trim(),
     project: project ? project[1] : null,
     tags,
     metrics,

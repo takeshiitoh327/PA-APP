@@ -4,6 +4,7 @@
 
 import { eq } from "../harness.mjs";
 import { parseHabits, habitWeek } from "../../js/habits.js";
+import { parseEntryLine } from "../../js/logfmt.js";
 
 const HABITS = `# Habits
 
@@ -58,6 +59,10 @@ export default [
       ["2026-12-10", [], false, "Thursday is a rest day"],
     ];
     for (const [today, entries, want, label] of cases) eq(habitWeek(entries, today, today, t).exercise.suggestGym, want, label);
+  }),
+  check("a postponed plan keeps its due date and hides the original date from its text", () => {
+    const e = parseEntryLine("- 22:10 · plan · 寄報價單給 A 公司 (due 2026-12-12) (was due 2026-12-08) #clienta #moved");
+    eq([e.due, e.plain, e.status], ["2026-12-12", "寄報價單給 A 公司", "open"], "due, text and status");
   }),
   check("habits: meditation streak counts back from today, or from yesterday before tonight's session", () => {
     const t = parseHabits(HABITS);
