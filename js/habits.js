@@ -5,6 +5,8 @@
 // The machine lines in notes/habits.md look like:
 //   - week-starts: sun
 //   - exercise-days: sun, mon, tue, wed, sat
+//   - exercise-per-week: 2      (optional: sessions a week, raised step by step;
+//                                default one per exercise day)
 //   - gym-per-week: 1
 //   - gym-days: tue, wed        (optional: preferred weight-training days)
 //   - meditation-time: 21:00
@@ -20,14 +22,15 @@ const dayKey = (date) => KEYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 
 // null when the file is missing or sets no exercise days.
 export function parseHabits(text) {
   if (!text) return null;
-  const t = { weekStarts: "sun", exerciseDays: [], gymPerWeek: 0, gymDays: [], meditationTime: null };
+  const t = { weekStarts: "sun", exerciseDays: [], exercisePerWeek: 0, gymPerWeek: 0, gymDays: [], meditationTime: null };
   for (const raw of text.split("\n")) {
-    const m = /^- (week-starts|exercise-days|gym-per-week|gym-days|meditation-time): (.+)$/.exec(raw.trim());
+    const m = /^- (week-starts|exercise-days|exercise-per-week|gym-per-week|gym-days|meditation-time): (.+)$/.exec(raw.trim());
     if (!m) continue;
     const v = m[2].trim();
     if (m[1] === "week-starts") t.weekStarts = v.toLowerCase().slice(0, 3);
     else if (m[1] === "exercise-days" || m[1] === "gym-days") t[m[1] === "gym-days" ? "gymDays" : "exerciseDays"] = v.split(",").map((d) => d.trim().toLowerCase().slice(0, 3)).filter((d) => KEYS.includes(d));
     else if (m[1] === "gym-per-week") t.gymPerWeek = parseInt(v, 10) || 0;
+    else if (m[1] === "exercise-per-week") t.exercisePerWeek = parseInt(v, 10) || 0;
     else t.meditationTime = v;
   }
   return t.exerciseDays.length || t.meditationTime ? t : null;
@@ -41,9 +44,17 @@ export function weekStart(date, targets) {
 
 const firstTag = (e) => e.tags.find((t) => !["done", "dropped", "moved"].includes(t)) || "other";
 
-export function habitWeek(entries, ref, today, targets) {
+// The weekly session target: exercise-per-week, or one per exercise day.
+export const sessionTarget = (targets) => targets.exercisePerWeek || targets.exerciseDays.length;
+
+// plan: Map(weekStart -> Map(date -> {type, note})) from js/plan.js. A week
+// with a plan has its planned (non-rest) days as exercise days; without one,
+// the exercise days from notes/habits.md apply.
+export function habitWeek(entries, ref, today, targets, plan = new Map()) {
   const start = weekStart(ref, targets);
   const planned = new Set(targets.exerciseDays);
+  const weekPlan = new Map();
+  for (const days of plan.values()) for (const [d, p] of days) if (d >= start && d <= addDays(start, 6)) weekPlan.set(d, p);
   const days = [];
   for (let i = 0; i < 7; i++) {
     const date = addDays(start, i);
@@ -53,7 +64,7 @@ export function habitWeek(entries, ref, today, targets) {
       date,
       key: dayKey(date),
       weekdayZh: ZH[dayKey(date)],
-      exerciseDay: planned.has(dayKey(date)),
+      exerciseDay: weekPlan.size ? Boolean(weekPlan.get(date) && weekPlan.get(date).type !== "rest") : planned.has(dayKey(date)),
       status: date < today ? "past" : date === today ? "today" : "future",
       exercise: ex.map((e) => ({ type: firstTag(e), minutes: Math.round((e.hours || 0) * 60), plain: e.plain || "" })),
       gym: ex.some((e) => e.tags.includes("gym")),
@@ -88,7 +99,7 @@ export function habitWeek(entries, ref, today, targets) {
     start,
     end: addDays(start, 6),
     days,
-    targets: { sessions: planned.size, gym: targets.gymPerWeek, meditationTime: targets.meditationTime },
+    targets: { sessions: sessionTarget(targets), gym: targets.gymPerWeek, meditationTime: targets.meditationTime },
     exercise: {
       sessions: done.length,
       gym,
@@ -186,19 +197,22 @@ export function exerciseStats(entries, plan, start, end, today, targets) {
       planDone: planned.filter((p) => inW(p.date) && byDate.has(p.date)).length,
     };
   });
-  let sessionTarget = 0;
+  // Target over the range: exercise days in it, scaled to exercise-per-week.
+  let exDays = 0;
   let span = 0;
   for (let d = start; d <= end; d = addDays(d, 1)) {
     span++;
-    if (targets.exerciseDays.includes(dayKey(d))) sessionTarget++;
+    if (targets.exerciseDays.includes(dayKey(d))) exDays++;
   }
+  const perWeek = sessionTarget(targets);
+  const target = targets.exerciseDays.length ? Math.round((exDays * perWeek) / targets.exerciseDays.length) : 0;
   return {
     days: byDate.size,
     sessions: ex.length,
     minutes: ex.reduce((a, e) => a + minutesOf(e), 0),
     gym: [...byDate.values()].filter((l) => l.some((e) => e.tags.includes("gym"))).length,
     gymTarget: targets.gymPerWeek * Math.round(span / 7),
-    sessionTarget,
+    sessionTarget: target,
     planned: planned.length,
     plannedSoFar: plannedPast.length,
     planDone: plannedPast.filter((p) => byDate.has(p.date)).length,

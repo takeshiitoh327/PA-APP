@@ -24,13 +24,13 @@ import * as outbox from "./outbox.js";
 import { STATUS_PATH, parseClosed } from "./projects.js";
 import { ESTIMATE_PATH, ESTIMATE_FIELDS, parseEstimates, estimateTotal, sumInputs, inputLine } from "./estimates.js";
 import { MUSCLES, FRONT, BACK } from "./muscles.js";
-import { HABITS_PATH, parseHabits, habitWeek, PERIODS, periodRange, shiftPeriod, periodLabel, exerciseStats, practiceStats, weekStart } from "./habits.js";
+import { HABITS_PATH, parseHabits, habitWeek, PERIODS, periodRange, shiftPeriod, periodLabel, exerciseStats, practiceStats, weekStart, sessionTarget } from "./habits.js";
 import { PLAN_PATH, PLAN_TYPES, PLAN_LABEL, PLAN_MATCH, parsePlan } from "./plan.js";
 import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./repairs.js";
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.96";
+const APP_VERSION = "V0.97";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -444,14 +444,16 @@ async function viewToday(date, focus) {
   date = date || todayTaipei();
   titleEl.textContent = "今天";
   loading();
-  const [brief, review, month, all, habitsText] = await Promise.all([
+  const [brief, review, month, all, habitsText, planText] = await Promise.all([
     getText(`briefs/${date}.md`),
     getText(`reviews/${date}.md`),
     getMonth(date.slice(0, 7)),
     allLogs().catch(() => ({ entries: [] })),
     getText(HABITS_PATH).catch(() => null),
+    getText(PLAN_PATH).catch(() => null),
   ]);
   const habits = parseHabits(habitsText);
+  const exPlan = parsePlan(outbox.overlay(PLAN_PATH, planText));
   const day = month.days.get(date);
   const entries = day ? day.entries : [];
   const work = entries.filter((e) => e.category !== "plan");
@@ -477,7 +479,7 @@ async function viewToday(date, focus) {
         : `<p class="muted">${isToday ? "今天還沒有紀錄。" : "這天沒有紀錄。"}</p>`
     }
   </section>
-  ${habits ? habitsCard(all.entries, date, habits) : ""}
+  ${habits ? habitsCard(all.entries, date, habits, exPlan) : ""}
   ${isToday ? brushReminder(all.entries, date) : ""}
   ${
     plans.length
@@ -1110,7 +1112,7 @@ const PRACTICE = {
   reading: { label: "閱讀", minutes: [10, 15, 20, 30, 45, 60], def: 30, placeholder: "例如：《書名》第 3 章，重點是…", verb: "閱讀" },
 };
 // Defaults when notes/habits.md is missing.
-const DEFAULT_HABITS = { weekStarts: "sun", exerciseDays: [], gymPerWeek: 0, gymDays: [], meditationTime: null };
+const DEFAULT_HABITS = { weekStarts: "sun", exerciseDays: [], exercisePerWeek: 0, gymPerWeek: 0, gymDays: [], meditationTime: null };
 let habitPeriod = "week";
 let habitRef = null;
 
@@ -1206,7 +1208,7 @@ function habitExercise(entries, plan, targets, start, end, today) {
     const prevWeek = plan.get(addDays(start, -7));
     html += `<section class="card"><div class="card-head"><h2>週計劃</h2>${prevWeek && !plan.get(start) ? `<button type="button" class="btn small" id="plan-copy">帶入上週</button>` : ""}</div>
       <form id="plan-form" autocomplete="off">${rows.join("")}
-        <p class="muted hint">底色是運動日（${targets.exerciseDays.length} 天${targets.gymPerWeek ? `，重訓 ${targets.gymPerWeek} 次` : ""}）。右邊是實際記錄，記運動：日誌 → 快速記錄 → 🏃 運動。</p>
+        <p class="muted hint">${sessionTarget(targets) ? `本週目標 ${sessionTarget(targets)} 次${targets.gymPerWeek ? `（重訓 ${targets.gymPerWeek} 次）` : ""}，從做得到的量開始，達成再加；底色是可以運動的日子。` : ""}右邊是實際記錄，記運動：日誌 → 快速記錄 → 🏃 運動。</p>
         <div class="form-actions"><button type="submit" class="btn primary">儲存週計劃</button></div>
       </form></section>`;
   }
@@ -1441,9 +1443,9 @@ function wireMeditation(f, date, busy) {
   });
 }
 
-function habitsCard(entries, date, targets) {
+function habitsCard(entries, date, targets, plan) {
   const today = todayTaipei();
-  const w = habitWeek(entries, date, today, targets);
+  const w = habitWeek(entries, date, today, targets, plan);
   const exCell = (d) => {
     if (d.exercise.length) {
       const tip = `${md(d.date)}（${d.weekdayZh}）${d.exercise.map((x) => `${x.plain || EXERCISE_LABEL[x.type] || x.type}${x.minutes ? ` ${x.minutes} 分` : ""}`).join("、")}`;

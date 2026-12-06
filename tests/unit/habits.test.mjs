@@ -3,7 +3,8 @@
 // personal-assistant repo for the same entries.
 
 import { eq } from "../harness.mjs";
-import { parseHabits, habitWeek } from "../../js/habits.js";
+import { parseHabits, habitWeek, exerciseStats } from "../../js/habits.js";
+import { parsePlan } from "../../js/plan.js";
 import { parseEntryLine } from "../../js/logfmt.js";
 
 const HABITS = `# Habits
@@ -24,7 +25,7 @@ function check(name, fn) {
 
 export default [
   check("habits: targets are read from notes/habits.md; no file means no card", () => {
-    eq(parseHabits(HABITS), { weekStarts: "sun", exerciseDays: ["sun", "mon", "tue", "wed", "sat"], gymPerWeek: 2, gymDays: [], meditationTime: "21:00" }, "targets");
+    eq(parseHabits(HABITS), { weekStarts: "sun", exerciseDays: ["sun", "mon", "tue", "wed", "sat"], exercisePerWeek: 0, gymPerWeek: 2, gymDays: [], meditationTime: "21:00" }, "targets");
     eq(parseHabits(null), null, "missing file");
     eq(parseHabits("# Habits\n\nnothing here\n"), null, "file without targets");
   }),
@@ -70,5 +71,20 @@ export default [
     eq(habitWeek(med, "2026-12-07", "2026-12-07", t).meditation.streak, 3, "today not done yet");
     eq(habitWeek(med, "2026-12-06", "2026-12-06", t).meditation.streak, 3, "today done");
     eq(habitWeek(med, "2026-12-08", "2026-12-08", t).meditation.streak, 0, "a day was missed");
+  }),
+  check("habits: ramp-up target from exercise-per-week; a planned week counts only its planned days", () => {
+    const t = parseHabits(HABITS.replace("- gym-per-week: 2\n", "- exercise-per-week: 2\n- gym-per-week: 1\n"));
+    eq(t.exercisePerWeek, 2, "exercise-per-week");
+    const plan = parsePlan("# Exercise plan\n\n## 2026-12-06\n- 2026-12-08 (Tue) · gym\n- 2026-12-09 (Wed) · bike\n- 2026-12-12 (Sat) · rest\n");
+    const entries = [e("2026-12-08", "exercise", 1, ["gym"], "重訓"), e("2026-12-06", "exercise", 0.5, ["badminton"], "羽球")];
+    const w = habitWeek(entries, "2026-12-10", "2026-12-10", t, plan);
+    eq(w.targets.sessions, 2, "weekly target");
+    eq(w.days.map((d) => d.exerciseDay), [false, false, true, true, false, false, false], "planned days only");
+    eq([w.exercise.sessions, w.exercise.missed, w.exercise.left], [2, ["2026-12-09"], []], "sessions, missed, left");
+    const free = habitWeek(entries, "2026-12-17", "2026-12-17", t, plan);
+    eq(free.days.filter((d) => d.exerciseDay).length, 5, "a week without a plan uses the exercise days");
+    eq(free.targets.sessions, 2, "target without a plan");
+    eq(exerciseStats(entries, plan, "2026-12-06", "2026-12-12", "2026-12-10", t).sessionTarget, 2, "week target in the stats");
+    eq(habitWeek(entries, "2026-12-10", "2026-12-10", parseHabits(HABITS)).targets.sessions, 5, "no exercise-per-week: one per exercise day");
   }),
 ];
