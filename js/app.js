@@ -24,12 +24,13 @@ import * as outbox from "./outbox.js";
 import { STATUS_PATH, parseClosed } from "./projects.js";
 import { ESTIMATE_PATH, ESTIMATE_FIELDS, parseEstimates, estimateTotal, sumInputs, inputLine } from "./estimates.js";
 import { MUSCLES, FRONT, BACK } from "./muscles.js";
-import { HABITS_PATH, parseHabits, habitWeek } from "./habits.js";
+import { HABITS_PATH, parseHabits, habitWeek, PERIODS, periodRange, shiftPeriod, periodLabel, exerciseStats, practiceStats, weekStart } from "./habits.js";
+import { PLAN_PATH, PLAN_TYPES, PLAN_LABEL, PLAN_MATCH, parsePlan } from "./plan.js";
 import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./repairs.js";
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.94";
+const APP_VERSION = "V0.95";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -211,6 +212,7 @@ function forget(op) {
   if (op.kind === "repair") cache.repairs = null;
   else if (op.kind === "estimate") cache.files.delete(ESTIMATE_PATH);
   else if (op.kind === "status") cache.files.delete(STATUS_PATH);
+  else if (op.kind === "plan") cache.files.delete(PLAN_PATH);
   else {
     cache.months.delete(op.date.slice(0, 7));
     cache.monthList = null;
@@ -327,6 +329,7 @@ async function viewOutbox() {
 
 const routes = {
   doms: viewDoms,
+  habits: viewHabits,
   health: viewHealth,
   outbox: viewOutbox,
   projects: viewProjects,
@@ -1094,6 +1097,267 @@ function brushChanges(entries) {
   return entries.filter((e) => e.tags.includes(BRUSH_TAG)).sort((a, b) => (a.date + a.time < b.date + b.time ? 1 : -1));
 }
 
+// ---------- 習慣: exercise, meditation, reading ----------
+
+const HABIT_TABS = [
+  ["exercise", "🏃 運動"],
+  ["meditation", "🧘 冥想"],
+  ["reading", "📖 閱讀"],
+];
+const HABIT_TAB_KEY = "pa-app.habit-tab";
+const PRACTICE = {
+  meditation: { label: "冥想", minutes: [1, 5, 10, 15, 20, 30], def: 10, placeholder: "例如：呼吸練習 10 分鐘，專注在身體感覺", verb: "冥想" },
+  reading: { label: "閱讀", minutes: [10, 15, 20, 30, 45, 60], def: 30, placeholder: "例如：《書名》第 3 章，重點是…", verb: "閱讀" },
+};
+// Defaults when notes/habits.md is missing.
+const DEFAULT_HABITS = { weekStarts: "sun", exerciseDays: [], gymPerWeek: 0, gymDays: [], meditationTime: null };
+let habitPeriod = "week";
+let habitRef = null;
+
+function habitTab() {
+  const sub = location.hash.split("/")[2];
+  if (HABIT_TABS.some(([k]) => k === sub)) {
+    try {
+      localStorage.setItem(HABIT_TAB_KEY, sub);
+    } catch {}
+    return sub;
+  }
+  try {
+    const saved = localStorage.getItem(HABIT_TAB_KEY);
+    if (HABIT_TABS.some(([k]) => k === saved)) return saved;
+  } catch {}
+  return "exercise";
+}
+
+const minText = (m) => (m >= 60 ? formatDuration(m / 60) : `${m} 分`);
+
+async function viewHabits() {
+  const seq = routeSeq;
+  titleEl.textContent = "習慣";
+  loading();
+  const [{ entries }, habitsText, planText] = await Promise.all([
+    allLogs(),
+    getText(HABITS_PATH).catch(() => null),
+    getText(PLAN_PATH).catch(() => null),
+  ]);
+  if (seq !== routeSeq) return; // the user moved on while this page was loading
+  const targets = parseHabits(habitsText) || DEFAULT_HABITS;
+  const plan = parsePlan(outbox.overlay(PLAN_PATH, planText));
+  const tab = habitTab();
+  const today = todayTaipei();
+  if (!habitRef) habitRef = today;
+  const [start, end] = periodRange(habitPeriod, habitRef, targets);
+  const atNow = today >= start && today <= end;
+  const head = `<div class="segmented stats-switch">${HABIT_TABS.map(([k, l]) => `<a href="#/habits/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>
+  <div class="segmented period-switch">${PERIODS.map(([k, l]) => `<button type="button" data-period="${k}" class="${habitPeriod === k ? "on" : ""}">${l}</button>`).join("")}</div>
+  <div class="datenav">
+    <button type="button" class="icon-btn" data-shift="-1" aria-label="上一期">‹</button>
+    <div class="datenav-label"><strong id="period-label">${esc(periodLabel(habitPeriod, start, end))}</strong>${atNow ? "" : `<button type="button" class="pill link" data-shift="0">回到本${PERIODS.find(([k]) => k === habitPeriod)[1]}</button>`}</div>
+    <button type="button" class="icon-btn" data-shift="1" aria-label="下一期" ${end >= today ? "disabled" : ""}>›</button>
+  </div>`;
+  const body = tab === "exercise" ? habitExercise(entries, plan, targets, start, end, today) : habitPractice(entries, tab, targets, start, end, today);
+  view.innerHTML = head + body;
+  view.querySelectorAll("[data-period]").forEach((b) =>
+    b.addEventListener("click", () => {
+      habitPeriod = b.dataset.period;
+      viewHabits();
+    })
+  );
+  view.querySelectorAll("[data-shift]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const n = Number(b.dataset.shift);
+      habitRef = n === 0 ? today : shiftPeriod(habitPeriod, habitRef, n, targets);
+      viewHabits();
+    })
+  );
+  if (tab === "exercise") wirePlanForm(plan, targets, start);
+  else wirePracticeForm(tab, today);
+  bindTips(view);
+}
+
+function tile(label, value, sub = "") {
+  return `<div class="tile"><span>${esc(label)}</span><strong>${value}${sub ? `<small> ${sub}</small>` : ""}</strong></div>`;
+}
+
+function habitExercise(entries, plan, targets, start, end, today) {
+  const s = exerciseStats(entries, plan, start, end, today, targets);
+  const exDays = exerciseDays(entries);
+  let html = "";
+  if (habitPeriod === "week") {
+    const week = plan.get(start) || new Map();
+    const rows = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(start, i);
+      const p = week.get(d) || { type: "", note: "" };
+      const done = exDays.get(d) || [];
+      const isExDay = targets.exerciseDays.includes(["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(`${d}T00:00:00Z`).getUTCDay()]);
+      const actual = done.length
+        ? `<span class="plan-done">✓ ${esc(done.map((x) => `${EXERCISE_LABEL[x.type] || x.type}${x.hours ? ` ${formatDuration(x.hours)}` : ""}`).join("、"))}</span>`
+        : p.type && p.type !== "rest" && d < today
+        ? `<span class="plan-miss">✗ 沒有紀錄</span>`
+        : `<span class="muted">—</span>`;
+      rows.push(`<div class="plan-row${d === today ? " today" : ""}${isExDay ? " exday" : ""}" data-date="${d}">
+        <div class="plan-day"><strong>${ZH_WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()]}</strong><span class="muted">${md(d)}</span></div>
+        <select name="type" aria-label="${md(d)} 項目"><option value="">—</option>${PLAN_TYPES.map(([k, l]) => `<option value="${k}" ${p.type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <input name="note" type="text" value="${esc(p.note)}" placeholder="備註" aria-label="${md(d)} 備註">
+        <div class="plan-actual">${actual}</div>
+      </div>`);
+    }
+    const prevWeek = plan.get(addDays(start, -7));
+    html += `<section class="card"><div class="card-head"><h2>週計劃</h2>${prevWeek && !plan.get(start) ? `<button type="button" class="btn small" id="plan-copy">帶入上週</button>` : ""}</div>
+      <form id="plan-form" autocomplete="off">${rows.join("")}
+        <p class="muted hint">底色是運動日（${targets.exerciseDays.length} 天${targets.gymPerWeek ? `，重訓 ${targets.gymPerWeek} 次` : ""}）。右邊是實際記錄，記運動：日誌 → 快速記錄 → 🏃 運動。</p>
+        <div class="form-actions"><button type="submit" class="btn primary">儲存週計劃</button></div>
+      </form></section>`;
+  }
+  const doneRate = s.plannedSoFar ? `${Math.round((s.planDone / s.plannedSoFar) * 100)}%` : "—";
+  html += `<div class="tiles">
+    ${tile("運動天數", s.days, `/ 目標 ${s.sessionTarget} 天`)}
+    ${tile("計劃完成", s.plannedSoFar ? `${s.planDone}/${s.plannedSoFar}` : "—", s.plannedSoFar ? doneRate : s.planned ? "還沒到" : "沒有計劃")}
+    ${tile("重訓", s.gym, `/ 目標 ${s.gymTarget} 次`)}
+    ${tile("總時間", s.minutes ? minText(s.minutes) : "0", `${s.sessions} 次`)}
+  </div>`;
+  if (habitPeriod === "month") html += `<section class="card"><div class="gym-cal">${gymCalendar(exDays, start.slice(0, 7), today)}</div></section>`;
+  const types = Object.entries(s.byType).sort((a, b) => b[1].minutes - a[1].minutes || b[1].n - a[1].n);
+  html += types.length
+    ? `<section class="card"><h2>運動項目</h2>${barList(types.map(([k, v]) => ({ label: EXERCISE_LABEL[k] || k, color: seriesVar("exercise"), value: v.minutes || v.n / 100, text: `${v.minutes ? minText(v.minutes) + "・" : ""}${v.n} 次` })))}</section>`
+    : `<section class="card"><p class="muted">這段期間沒有運動紀錄。</p></section>`;
+  if (habitPeriod !== "week") {
+    html += `<section class="card"><h2>每週運動時間</h2>${barChart(
+      s.weeks.map((w) => ({ label: md(w.start), value: w.minutes / 60, tip: `${md(w.start)}–${md(w.end)}：${w.sessions} 天・${minText(w.minutes)}・重訓 ${w.gym}${w.planned ? `・計劃 ${w.planDone}/${w.planned}` : ""}` })),
+      { color: seriesVar("exercise"), label: "每週運動時數長條圖" }
+    )}
+    <table class="week-table"><thead><tr><th>週</th><th>天數</th><th>時間</th><th>重訓</th><th>計劃</th></tr></thead><tbody>${s.weeks
+      .map((w) => `<tr><td>${md(w.start)}–${md(w.end)}</td><td>${w.sessions}</td><td>${w.minutes ? minText(w.minutes) : "—"}</td><td>${w.gym}</td><td>${w.planned ? `${w.planDone}/${w.planned}` : "—"}</td></tr>`)
+      .join("")}</tbody></table></section>`;
+  }
+  return html;
+}
+
+function gymCalendar(days, month, today) {
+  const start = `${month}-01`;
+  const end = monthEnd(month);
+  const lead = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
+  let cells = WEEKDAYS.map((w) => `<div class="gym-cal-head">${w}</div>`).join("") + `<div class="gym-cal-blank"></div>`.repeat(lead);
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const list = days.get(d) || [];
+    const types = [...new Set(list.map((x) => x.type))];
+    const cls = ["gym-cal-day", list.length ? "on" : "", d === today ? "today" : "", d > today ? "future" : ""].filter(Boolean).join(" ");
+    const tip = list.length ? `${md(d)}（${weekdayOf(d)}）${list.map((x) => `${EXERCISE_LABEL[x.type] || x.type}${x.hours ? ` ${formatDuration(x.hours)}` : ""}`).join("、")}` : "";
+    cells += `<div class="${cls}"${tip ? ` data-tip="${esc(tip)}"` : ""}><span class="gym-cal-n">${parseInt(d.slice(8), 10)}</span>${
+      types.length ? `<span class="gym-cal-t">${esc(types.length > 1 ? types.map((t) => (EXERCISE_LABEL[t] || t)[0]).join("") : EXERCISE_LABEL[types[0]] || types[0])}</span>` : ""
+    }</div>`;
+  }
+  return cells;
+}
+
+function wirePlanForm(plan, targets, week) {
+  const f = document.getElementById("plan-form");
+  if (!f) return;
+  document.getElementById("plan-copy")?.addEventListener("click", () => {
+    const prev = plan.get(addDays(week, -7));
+    f.querySelectorAll(".plan-row").forEach((row) => {
+      const p = prev.get(addDays(row.dataset.date, -7));
+      row.querySelector("[name=type]").value = p ? p.type : "";
+      row.querySelector("[name=note]").value = p ? p.note : "";
+    });
+    toast("已帶入上週計劃，記得儲存");
+  });
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const days = [...f.querySelectorAll(".plan-row")].map((row) => ({
+      date: row.dataset.date,
+      type: row.querySelector("[name=type]").value,
+      note: row.querySelector("[name=note]").value.trim(),
+    }));
+    const btn = f.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const how = await save({ kind: "plan", week, days });
+      toast(how === "queued" ? "週計劃已存在手機，有網路時上傳" : "週計劃已儲存");
+      viewHabits();
+    } catch (e) {
+      toast(errorText(e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function habitPractice(entries, cat, targets, start, end, today) {
+  const P = PRACTICE[cat];
+  const s = practiceStats(entries, cat, start, end, today);
+  const todays = entries.filter((e) => e.category === cat && e.date === today);
+  let html = `<section class="card" id="practice-card">
+    <h2>今天的${P.label}</h2>
+    ${todays.length ? `<ul class="entries">${todays.map((e) => entryRow(e)).join("")}</ul>` : `<p class="muted">今天還沒有${P.label}紀錄。</p>`}
+    <form id="practice-form" autocomplete="off">
+      <label>今天做了什麼<textarea name="text" rows="3" placeholder="${esc(P.placeholder)}"></textarea></label>
+      <div class="row"><label>時間<input type="time" name="start" required value="${nowTaipei(1)}"></label></div>
+      <label>時長
+        <div class="chips" id="practice-chips">${P.minutes.map((m) => `<button type="button" class="chip ${m === P.def ? "on" : ""}" data-min="${m}">${minText(m)}</button>`).join("")}</div>
+      </label>
+      <div class="form-actions">${cat === "meditation" ? `<a class="btn" href="#/log/${today}" data-open-quick="meditation">⏱ 用計時器</a>` : ""}<button type="submit" class="btn primary">儲存${P.label}</button></div>
+    </form>
+  </section>`;
+  html += `<div class="tiles">
+    ${tile(`${P.label}天數`, s.days, `/ ${s.daysSoFar} 天`)}
+    ${tile("總時間", s.minutes ? minText(s.minutes) : "0", `${s.sessions} 次`)}
+    ${tile("平均每天", s.avg ? minText(s.avg) : "—")}
+    ${tile("最長連續", s.longest, `天・目前 ${s.current} 天`)}
+  </div>`;
+  const bars =
+    habitPeriod === "quarter"
+      ? (() => {
+          const out = [];
+          for (let w = weekStart(start, targets); w <= end; w = addDays(w, 7)) {
+            const we = addDays(w, 6);
+            const list = s.daily.filter((d) => d.date >= w && d.date <= we);
+            const mins = list.reduce((a, d) => a + d.minutes, 0);
+            out.push({ label: md(w < start ? start : w), value: mins, tip: `${md(w < start ? start : w)}–${md(we > end ? end : we)}：${list.filter((d) => d.minutes).length} 天・${minText(mins)}` });
+          }
+          return out;
+        })()
+      : s.daily.map((d) => ({ label: habitPeriod === "week" ? ZH_WEEKDAY[new Date(`${d.date}T00:00:00Z`).getUTCDay()] : String(Number(d.date.slice(8))), value: d.minutes, tip: `${md(d.date)}：${d.minutes ? minText(d.minutes) : "沒有"}` }));
+  html += `<section class="card"><h2>${habitPeriod === "quarter" ? "每週" : "每天"}${P.label}時間（分鐘）</h2>${barChart(bars, { color: cat === "reading" ? "var(--series-7)" : "var(--series-3)", label: `${P.label}時間長條圖` })}</section>`;
+  const notes = s.notes.slice().reverse().slice(0, habitPeriod === "quarter" ? 40 : 100);
+  html += `<section class="card"><h2>做了什麼</h2>${
+    notes.length
+      ? `<ul class="plain practice-notes">${notes.map((n) => `<li><span class="muted">${md(n.date)}（${weekdayOf(n.date)}）${n.time}・${minText(n.minutes)}</span><br>${esc(n.text)}</li>`).join("")}</ul>`
+      : `<p class="muted">這段期間沒有紀錄。</p>`
+  }</section>`;
+  return html;
+}
+
+function wirePracticeForm(cat, today) {
+  const P = PRACTICE[cat];
+  const f = document.getElementById("practice-form");
+  let minutes = P.def;
+  document.getElementById("practice-chips").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-min]");
+    if (!b) return;
+    minutes = Number(b.dataset.min);
+    f.querySelectorAll("[data-min]").forEach((c) => c.classList.toggle("on", c === b));
+  });
+  view.querySelectorAll("[data-open-quick]").forEach((a) => a.addEventListener("click", () => requestQuick(a.dataset.openQuick)));
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = f.text.value.replace(/\s+/g, " ").trim() || P.label;
+    const line = buildEntryLine({ time: f.start.value, category: cat, hours: minutes / 60, text });
+    const btn = f.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const how = await writeLog(today, { a: "add", line });
+      toast(how === "queued" ? `${P.label}已存在手機，有網路時上傳` : `${P.label} ${minText(minutes)}已記錄`);
+      viewHabits();
+    } catch (e) {
+      toast(errorText(e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 // ---------- meditation and weekly habits ----------
 
 const MED_MINUTES = [1, 3, 5, 10, 15, 20];
@@ -1207,7 +1471,7 @@ function habitsCard(entries, date, targets) {
     <p class="muted totals">運動 ${w.exercise.sessions}/${w.targets.sessions}（重訓 ${w.exercise.gym}/${w.targets.gym}）・冥想 ${w.meditation.days}/${w.meditation.daysSoFar} 天${w.meditation.streak > 1 ? `・連續 ${w.meditation.streak} 天` : ""}</p>
     ${
       date === today
-        ? `${hints.length ? `<p class="habit-hint">${esc(hints.join("・"))}</p>` : ""}<div class="chips"><a class="chip" href="#/log/${today}" data-open-quick="exercise">🏃 記運動</a><a class="chip" href="#/log/${today}" data-open-quick="meditation">🧘 冥想</a></div>`
+        ? `${hints.length ? `<p class="habit-hint">${esc(hints.join("・"))}</p>` : ""}<div class="chips"><a class="chip" href="#/log/${today}" data-open-quick="exercise">🏃 記運動</a><a class="chip" href="#/habits/meditation">🧘 冥想</a><a class="chip" href="#/habits/reading">📖 閱讀</a><a class="chip" href="#/habits/exercise">🗓️ 週計劃</a></div>`
         : ""
     }
   </section>`;
@@ -1246,12 +1510,10 @@ function brushReminder(entries, today) {
 }
 
 const HEALTH_TABS = [
-  ["gym", "🏃 運動"],
   ["sleep", "😴 睡眠"],
   ["brush", "🪥 牙刷"],
 ];
 const HEALTH_TAB_KEY = "pa-app.health-tab";
-let gymMonth = null; // "YYYY-MM" shown on the 運動 calendar
 let sleepMode = "week";
 let sleepRef = null; // a date inside the week or month shown on 睡眠
 
@@ -1267,7 +1529,7 @@ function healthTab() {
     const saved = localStorage.getItem(HEALTH_TAB_KEY);
     if (HEALTH_TABS.some(([k]) => k === saved)) return saved;
   } catch {}
-  return "gym";
+  return "sleep";
 }
 
 function healthSwitch(on) {
@@ -1281,7 +1543,6 @@ async function viewHealth() {
   const { entries } = await allLogs();
   const tab = healthTab();
   if (seq !== routeSeq) return; // the user moved on while this page was loading
-  if (tab === "gym") return healthGym(entries);
   if (tab === "sleep") return healthSleep(entries);
   return healthBrush(entries);
 }
@@ -1295,84 +1556,6 @@ const shiftMonth = (m, n) => {
   d.setUTCMonth(d.getUTCMonth() + n);
   return d.toISOString().slice(0, 7);
 };
-
-function healthGym(entries) {
-  const today = todayTaipei();
-  const thisMonth = today.slice(0, 7);
-  if (!gymMonth || gymMonth > thisMonth) gymMonth = thisMonth;
-  const start = `${gymMonth}-01`;
-  const end = monthEnd(gymMonth);
-  const days = exerciseDays(entries);
-  const sessions = [...days.entries()].filter(([d]) => d >= start && d <= end);
-  const all = sessions.flatMap(([, l]) => l);
-  const hours = all.reduce((a, x) => a + x.hours, 0);
-  const byType = {};
-  for (const x of all) {
-    byType[x.type] = byType[x.type] || { n: 0, h: 0 };
-    byType[x.type].n++;
-    byType[x.type].h += x.hours;
-  }
-  const lastGym = [...days.entries()].filter(([d, l]) => d <= today && l.some((x) => x.type === "gym")).map(([d]) => d).sort().pop();
-  const soFar = gymMonth === thisMonth ? parseInt(today.slice(8), 10) : parseInt(end.slice(8), 10);
-  const dayText = (d) => (days.get(d) || []).map((x) => `${EXERCISE_LABEL[x.type] || x.type}${x.hours ? ` ${formatDuration(x.hours)}` : ""}`).join("、");
-
-  // Calendar: Monday first, blank cells before the 1st.
-  const lead = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
-  let cells = WEEKDAYS.map((w) => `<div class="gym-cal-head">${w}</div>`).join("") + `<div class="gym-cal-blank"></div>`.repeat(lead);
-  for (let d = start; d <= end; d = addDays(d, 1)) {
-    const list = days.get(d) || [];
-    const n = parseInt(d.slice(8), 10);
-    const types = [...new Set(list.map((x) => x.type))];
-    const cls = ["gym-cal-day", list.length ? "on" : "", d === today ? "today" : "", d > today ? "future" : ""].filter(Boolean).join(" ");
-    const tip = list.length ? `${md(d)}（${weekdayOf(d)}）${dayText(d)}` : "";
-    cells += `<div class="${cls}"${tip ? ` data-tip="${esc(tip)}"` : ""}><span class="gym-cal-n">${n}</span>${
-      types.length ? `<span class="gym-cal-t">${esc(types.length > 1 ? types.map((t) => (EXERCISE_LABEL[t] || t)[0]).join("") : EXERCISE_LABEL[types[0]] || types[0])}</span>` : ""
-    }</div>`;
-  }
-
-  // Weekly hours for the 12 weeks up to the end of the shown month (or this week).
-  const lastWeek = resolveRange("week", end < today ? end : today)[0];
-  const weeks = [];
-  for (let i = 11; i >= 0; i--) {
-    const ws = addDays(lastWeek, -7 * i);
-    const we = addDays(ws, 6);
-    const list = [...days.entries()].filter(([d]) => d >= ws && d <= we).flatMap(([, l]) => l);
-    const h = list.reduce((a, x) => a + x.hours, 0);
-    weeks.push({ label: md(ws), value: h, tip: `${md(ws)}–${md(we)}：${list.length ? `${list.length} 次・${formatDuration(h)}` : "沒有運動"}` });
-  }
-
-  view.innerHTML = `${healthSwitch("gym")}
-  <div class="datenav">
-    <button type="button" class="icon-btn" data-month="-1" aria-label="上個月">‹</button>
-    <strong>${gymMonth.slice(0, 4)} 年 ${parseInt(gymMonth.slice(5), 10)} 月</strong>
-    <button type="button" class="icon-btn" data-month="1" aria-label="下個月" ${gymMonth >= thisMonth ? "disabled" : ""}>›</button>
-  </div>
-  <section class="card"><div class="gym-cal">${cells}</div><p class="muted hint">點有運動的日子看內容。記錄運動：日誌 → 快速記錄 → 🏃 運動。</p></section>
-  <div class="tiles">
-    <div class="tile"><span>運動天數</span><strong>${sessions.length}<small> / ${soFar} 天</small></strong></div>
-    <div class="tile"><span>運動次數</span><strong>${all.length}<small> 次</small></strong></div>
-    <div class="tile"><span>總時數</span><strong>${hours ? formatDuration(hours) : "0"}</strong></div>
-    <div class="tile"><span>距上次重訓</span><strong>${lastGym ? `${daysBetween(lastGym, today)}<small> 天</small>` : "—"}</strong></div>
-  </div>
-  ${
-    all.length
-      ? `<section class="card"><h2>運動項目</h2>${barList(
-          Object.entries(byType)
-            .sort((a, b) => b[1].h - a[1].h || b[1].n - a[1].n)
-            .map(([t, v]) => ({ label: EXERCISE_LABEL[t] || t, color: seriesVar("exercise"), value: v.h || v.n / 100, text: `${v.h ? formatDuration(v.h) + "・" : ""}${v.n} 次` }))
-        )}</section>`
-      : `<section class="card"><p class="muted">這個月還沒有運動紀錄。</p></section>`
-  }
-  <section class="card"><h2>每週運動時數（最近 12 週）</h2>${barChart(weeks, { color: seriesVar("exercise"), label: "每週運動時數長條圖" })}</section>`;
-
-  view.querySelectorAll("[data-month]").forEach((b) =>
-    b.addEventListener("click", () => {
-      gymMonth = shiftMonth(gymMonth, Number(b.dataset.month));
-      healthGym(entries);
-    })
-  );
-  bindTips(view);
-}
 
 const SLEEP_COLOR = { 1: "var(--series-3)", 2: "var(--series-1)", 3: "var(--series-8)", "": "var(--series-7)" };
 

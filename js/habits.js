@@ -106,3 +106,139 @@ export function habitWeek(entries, ref, today, targets) {
     },
   };
 }
+
+// ---------- periods: week (per notes/habits.md), month, quarter ----------
+
+export const PERIODS = [
+  ["week", "週"],
+  ["month", "月"],
+  ["quarter", "季"],
+];
+
+export function periodRange(kind, ref, targets) {
+  if (kind === "week") {
+    const s = weekStart(ref, targets);
+    return [s, addDays(s, 6)];
+  }
+  const y = Number(ref.slice(0, 4));
+  const m = Number(ref.slice(5, 7));
+  const firstMonth = kind === "quarter" ? Math.floor((m - 1) / 3) * 3 + 1 : m;
+  const span = kind === "quarter" ? 3 : 1;
+  const start = `${y}-${String(firstMonth).padStart(2, "0")}-01`;
+  const next = new Date(Date.UTC(y, firstMonth - 1 + span, 1));
+  return [start, addDays(next.toISOString().slice(0, 10), -1)];
+}
+
+export function shiftPeriod(kind, ref, n, targets) {
+  if (kind === "week") return addDays(weekStart(ref, targets), 7 * n);
+  const d = new Date(`${ref.slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + (kind === "quarter" ? 3 : 1) * n);
+  return d.toISOString().slice(0, 10);
+}
+
+export function periodLabel(kind, start, end) {
+  const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  if (kind === "week") return `${start.slice(0, 4)} 年 ${md(start)}–${md(end)}`;
+  if (kind === "month") return `${start.slice(0, 4)} 年 ${Number(start.slice(5, 7))} 月`;
+  return `${start.slice(0, 4)} 年第 ${Math.floor((Number(start.slice(5, 7)) - 1) / 3) + 1} 季（${Number(start.slice(5, 7))}–${Number(end.slice(5, 7))} 月）`;
+}
+
+// Week buckets inside [start, end], each clipped to the range.
+function weekBuckets(start, end, targets) {
+  const out = [];
+  for (let s = weekStart(start, targets); s <= end; s = addDays(s, 7)) {
+    out.push({ start: s < start ? start : s, end: addDays(s, 6) > end ? end : addDays(s, 6) });
+  }
+  return out;
+}
+
+const minutesOf = (e) => Math.round((e.hours || 0) * 60);
+
+// Exercise in [start, end] against the weekly plan (Map(week -> Map(date -> {type, note}))).
+export function exerciseStats(entries, plan, start, end, today, targets) {
+  const ex = entries.filter((e) => e.category === "exercise" && e.date >= start && e.date <= end);
+  const byDate = new Map();
+  for (const e of ex) {
+    if (!byDate.has(e.date)) byDate.set(e.date, []);
+    byDate.get(e.date).push(e);
+  }
+  const planned = [];
+  for (const days of plan.values()) {
+    for (const [d, p] of days) if (d >= start && d <= end && p.type !== "rest") planned.push({ date: d, ...p });
+  }
+  // Today counts once it is done; until then it is still ahead.
+  const plannedPast = planned.filter((p) => p.date < today || (p.date === today && byDate.has(p.date)));
+  const byType = {};
+  for (const e of ex) {
+    const t = firstTag(e);
+    byType[t] = byType[t] || { n: 0, minutes: 0 };
+    byType[t].n++;
+    byType[t].minutes += minutesOf(e);
+  }
+  const weeks = weekBuckets(start, end, targets).map((w) => {
+    const inW = (d) => d >= w.start && d <= w.end;
+    return {
+      ...w,
+      sessions: [...byDate.keys()].filter(inW).length,
+      minutes: ex.filter((e) => inW(e.date)).reduce((a, e) => a + minutesOf(e), 0),
+      gym: [...byDate.entries()].filter(([d, l]) => inW(d) && l.some((e) => e.tags.includes("gym"))).length,
+      planned: planned.filter((p) => inW(p.date)).length,
+      planDone: planned.filter((p) => inW(p.date) && byDate.has(p.date)).length,
+    };
+  });
+  let sessionTarget = 0;
+  let span = 0;
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    span++;
+    if (targets.exerciseDays.includes(dayKey(d))) sessionTarget++;
+  }
+  return {
+    days: byDate.size,
+    sessions: ex.length,
+    minutes: ex.reduce((a, e) => a + minutesOf(e), 0),
+    gym: [...byDate.values()].filter((l) => l.some((e) => e.tags.includes("gym"))).length,
+    gymTarget: targets.gymPerWeek * Math.round(span / 7),
+    sessionTarget,
+    planned: planned.length,
+    plannedSoFar: plannedPast.length,
+    planDone: plannedPast.filter((p) => byDate.has(p.date)).length,
+    byType,
+    weeks,
+  };
+}
+
+// Meditation or reading in [start, end]: days, minutes, streaks and what was done.
+export function practiceStats(entries, category, start, end, today) {
+  const all = entries.filter((e) => e.category === category);
+  const sel = all.filter((e) => e.date >= start && e.date <= end).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const dates = new Set(sel.map((e) => e.date));
+  const lastDay = end < today ? end : today;
+  const daysSoFar = lastDay < start ? 0 : Math.round((Date.parse(lastDay) - Date.parse(start)) / 864e5) + 1;
+  let longest = 0;
+  let run = 0;
+  for (let d = start; d <= lastDay; d = addDays(d, 1)) {
+    run = dates.has(d) ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  const allDates = new Set(all.map((e) => e.date));
+  let s = allDates.has(today) ? today : addDays(today, -1);
+  let current = 0;
+  while (allDates.has(s)) {
+    current++;
+    s = addDays(s, -1);
+  }
+  const minutes = sel.reduce((a, e) => a + minutesOf(e), 0);
+  const daily = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) daily.push({ date: d, minutes: sel.filter((e) => e.date === d).reduce((a, e) => a + minutesOf(e), 0) });
+  return {
+    days: dates.size,
+    daysSoFar,
+    sessions: sel.length,
+    minutes,
+    avg: dates.size ? Math.round(minutes / dates.size) : 0,
+    longest,
+    current,
+    daily,
+    notes: sel.map((e) => ({ date: e.date, time: e.time, minutes: minutesOf(e), text: e.plain || "" })),
+  };
+}

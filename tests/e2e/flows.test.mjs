@@ -44,6 +44,9 @@ export default [
       ["#/repairs", ".repair"],
       ["#/doms", "polygon.m"],
       ["#/health", "#view"],
+      ["#/habits/exercise", "#plan-form"],
+      ["#/habits/meditation", "#practice-form"],
+      ["#/habits/reading", "#practice-form"],
       ["#/weekly", "#sec-weekly"],
       ["#/outbox", "#view"],
       ["#/settings", "#view"],
@@ -214,8 +217,8 @@ export default [
       const text = (await card.innerText()).replace(/\s+/g, " ");
       assert(text.includes("運動 1/5（重訓 0/2）・冥想 1/3 天"), `totals:\n${text}`);
       assert(text.includes("今天運動日，建議重訓（本週還差 2 次）・21:00 冥想"), `hints:\n${text}`);
-      await card.locator("[data-open-quick=meditation]").click();
-      await app.page.waitForSelector("#meditation-form:not([hidden])", { timeout: 8000 });
+      await card.locator("a[href='#/habits/meditation']").click();
+      await app.page.waitForSelector("#practice-form", { timeout: 8000 });
       eq(app.gh.puts.length, 0, "the card must not write anything");
     },
     {
@@ -259,6 +262,86 @@ export default [
       },
     }
   ),
+
+  flow(
+    "habits: exercise week plan is saved to notes/exercise-plan.md and compared with the log",
+    async (app) => {
+      await app.goto("#/habits/exercise");
+      await app.page.waitForSelector("#plan-form");
+      eq((await app.page.locator("#period-label").innerText()).trim(), "2026 年 11/1–11/7", "week runs Sunday to Saturday");
+      eq(await app.page.locator(".plan-row").evaluateAll((rs) => rs.map((r) => r.dataset.date)), ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07"], "rows");
+      eq(await app.page.locator(".plan-row.exday").count(), 5, "exercise days are shaded");
+      assert((await app.page.locator(".plan-row[data-date='2026-11-03'] .plan-actual").innerText()).includes("跑步"), "logged exercise shows next to the plan");
+      // Copy last week's plan, change one day, save.
+      await app.page.click("#plan-copy");
+      eq(await app.page.locator(".plan-row[data-date='2026-11-03'] select").inputValue(), "gym", "copied from last Tuesday");
+      await app.page.selectOption(".plan-row[data-date='2026-11-07'] select", "badminton");
+      await app.page.fill(".plan-row[data-date='2026-11-07'] [name=note]", "和朋友");
+      await app.page.click("#plan-form button[type=submit]");
+      await waitPuts(app, 1);
+      eq(
+        app.gh.files["notes/exercise-plan.md"].split("\n").filter((l) => /^(## |- )/.test(l)),
+        ["## 2026-11-01", "- 2026-11-03 (Tue) · gym · 胸背", "- 2026-11-07 (Sat) · badminton · 和朋友", "## 2026-10-25", "- 2026-10-27 (Tue) · gym · 胸背"],
+        "new week written newest first, last week kept"
+      );
+      await app.page.waitForSelector(".plan-row[data-date='2026-11-07'] select");
+      eq(await app.page.locator(".plan-row[data-date='2026-11-07'] select").inputValue(), "badminton", "saved plan shows after reload");
+      const tiles = (await app.page.locator(".tile").allInnerTexts()).map((s) => s.replace(/\s+/g, " "));
+      assert(tiles[0].includes("1 / 目標 5 天"), `days tile: ${tiles[0]}`);
+      // Tuesday is past and has exercise logged; Saturday is still ahead.
+      assert(tiles[1].includes("1/1") && tiles[1].includes("100%"), `plan tile: ${tiles[1]}`);
+    },
+    {
+      files: {
+        ...FIXTURES,
+        "notes/habits.md": "- week-starts: sun\n- exercise-days: sun, mon, tue, wed, sat\n- gym-per-week: 1\n- gym-days: tue, wed\n",
+        "notes/exercise-plan.md": "# Exercise plan\n\n## 2026-10-25\n- 2026-10-27 (Tue) · gym · 胸背\n",
+      },
+    }
+  ),
+
+  flow("habits: month shows the exercise calendar, quarter the weekly table", async (app) => {
+    await app.goto("#/habits/exercise");
+    await app.page.waitForSelector("#plan-form");
+    await app.page.click("[data-period=month]");
+    await app.page.waitForSelector(".gym-cal");
+    eq((await app.page.locator("#period-label").innerText()).trim(), "2026 年 11 月", "month label");
+    eq(await app.page.locator(".gym-cal-day.on .gym-cal-n").allTextContents(), ["3"], "days with exercise are marked");
+    await app.page.click("[data-shift='-1']");
+    await app.page.waitForSelector("text=2026 年 10 月");
+    assert(await app.page.locator("button.pill:has-text('回到本月')").count(), "link back to this month");
+    await app.page.click("[data-period=quarter]");
+    await app.page.waitForSelector(".week-table");
+    eq((await app.page.locator("#period-label").innerText()).trim(), "2026 年第 4 季（10–12 月）", "quarter label");
+    eq(await app.page.locator(".week-table tbody tr").count(), 14, "one row per week of the quarter");
+    eq(app.gh.puts.length, 0, "viewing must not write anything");
+  }),
+
+  flow("habits: meditation and reading save what was done today and count it", async (app) => {
+    await app.goto("#/habits/meditation");
+    await app.page.waitForSelector("#practice-form");
+    await app.page.fill("#practice-form [name=text]", "呼吸練習，專注在腹部");
+    await app.page.click("[data-min='5']");
+    let before = app.gh.files[LOG];
+    await app.page.click("#practice-form button[type=submit]");
+    await waitPuts(app, 1);
+    eq(lineDiff(before, app.gh.files[LOG]).added, ["- 20:00 · meditation · 5m · 呼吸練習，專注在腹部"], "meditation line");
+    await app.page.waitForSelector(".practice-notes li:has-text('呼吸練習')");
+    let tiles = (await app.page.locator(".tile").allInnerTexts()).map((s) => s.replace(/\s+/g, " "));
+    assert(tiles[0].includes("1 / 4 天"), `days tile: ${tiles[0]}`);
+
+    await app.goto("#/habits/reading");
+    await app.page.waitForSelector("#practice-form");
+    await app.page.fill("#practice-form [name=text]", "《測試書》第一章");
+    before = app.gh.files[LOG];
+    await app.page.click("#practice-form button[type=submit]");
+    await waitPuts(app, 2);
+    eq(lineDiff(before, app.gh.files[LOG]).added, ["- 20:00 · reading · 30m · 《測試書》第一章"], "reading line, 30 minutes by default");
+    await app.page.click("[data-period=quarter]");
+    await app.page.waitForSelector(".practice-notes li:has-text('測試書')");
+    tiles = (await app.page.locator(".tile").allInnerTexts()).map((s) => s.replace(/\s+/g, " "));
+    assert(tiles[1].includes("30 分") && tiles[1].includes("1 次"), `total tile: ${tiles[1]}`);
+  }),
 
   flow("repair: add, edit in place, move to another month, cancel", async (app) => {
     await app.goto("#/repairs/2026-11-04");
@@ -450,19 +533,11 @@ export default [
     assert(app.gh.files[LOG].includes("剛存的紀錄") && app.gh.files[LOG].includes("第二筆"), "second save overwrote the first");
   }),
   flow(
-    "health tabs: 運動 calendar and stats, 睡眠 weekly and monthly bar charts",
+    "health tabs: 睡眠 weekly and monthly bar charts, 牙刷",
     async (app) => {
       await app.goto("#/health");
-      await app.page.waitForSelector(".gym-cal");
-      const on = await app.page.locator(".gym-cal-day.on .gym-cal-n").allTextContents();
-      eq(on, ["3", "4"], "days with exercise are marked");
-      assert((await app.page.locator(".gym-cal-day.today").innerText()).includes("重訓"), "today's cell names the exercise");
-      const tiles = await app.page.locator(".tile").allInnerTexts();
-      assert(tiles[0].replace(/\s+/g, " ").includes("2 / 4"), `exercise days tile: ${tiles[0]}`);
-      assert(tiles[3].replace(/\s+/g, "").includes("0天"), `days since gym tile: ${tiles[3]}`);
-
-      await app.page.click("a[href='#/health/sleep']");
       await app.page.waitForSelector("#sleep-mode");
+      eq(await app.page.locator(".stats-switch a").allInnerTexts(), ["😴 睡眠", "🪥 牙刷"], "運動 moved to 習慣");
       let text = await app.page.locator("#view").innerText();
       assert(text.includes("6h30m"), `week average:\n${text}`);
       assert(!text.includes("平均就寢") && !text.includes("平均起床"), "bedtime and wake tiles are gone");

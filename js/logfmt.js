@@ -21,6 +21,7 @@ export const CATEGORIES = [
   ["exercise", "運動"],
   ["sleep", "睡眠"],
   ["meditation", "冥想"],
+  ["reading", "閱讀"],
   ["plan", "計畫"],
 ];
 

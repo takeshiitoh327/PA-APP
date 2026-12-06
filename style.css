@@ -528,3 +528,25 @@ h3.sub { font-size: .9rem; margin: 14px 0 6px; color: var(--muted, #999); font-w
 .med-clock { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .icon-btn.placeholder { visibility: hidden; }
 .card-head h2 small { font-size: .8rem; font-weight: normal; }
+
+/* 習慣 page */
+.period-switch { margin-bottom: 6px; }
+.period-switch button { flex: 1; }
+.plan-row { display: grid; grid-template-columns: 2.6em 5.6em 1fr; grid-template-areas: "day type note" "day actual actual"; gap: 4px 6px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.plan-row:last-of-type { border-bottom: none; }
+.plan-row.exday { background: color-mix(in srgb, var(--series-3) 9%, transparent); border-radius: 8px; }
+.plan-row.today .plan-day strong { color: var(--accent); }
+.plan-day { grid-area: day; display: flex; flex-direction: column; align-items: center; line-height: 1.2; font-size: .8rem; }
+.plan-day strong { font-size: 1rem; }
+.plan-row select { grid-area: type; min-width: 0; }
+.plan-row input[name=note] { grid-area: note; min-width: 0; }
+.plan-actual { grid-area: actual; font-size: .82rem; }
+.plan-done { color: var(--series-6); }
+.plan-miss { color: var(--danger); }
+.week-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.week-table th, .week-table td { padding: 5px 4px; text-align: right; border-bottom: 1px solid var(--border); }
+.week-table th:first-child, .week-table td:first-child { text-align: left; }
+.practice-notes li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.practice-notes li:last-child { border-bottom: none; }
+#practice-form textarea { width: 100%; }
+.tabs a { min-width: 0; font-size: .74rem; }

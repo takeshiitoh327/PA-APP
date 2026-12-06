@@ -1,7 +1,7 @@
 // Caches the app shell only. GitHub API responses (personal data) are never
 // cached here: requests to other origins pass straight through.
 
-const VERSION = "pa-app-V0.94";
+const VERSION = "pa-app-V0.95";
 const SHELL = [
   "./",
   "index.html",
@@ -19,6 +19,7 @@ const SHELL = [
   "js/muscles.js",
   "js/projects.js",
   "js/habits.js",
+  "js/plan.js",
   "icons/badge-96.png",
   "vendor/marked.min.js",
   "vendor/purify.min.js",
