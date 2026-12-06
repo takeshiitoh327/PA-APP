@@ -30,7 +30,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.95";
+const APP_VERSION = "V0.96";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -1497,7 +1497,7 @@ async function viewWeekly(date) {
     ${next ? `<a class="icon-btn" href="#/weekly/${next}" aria-label="下一週">›</a>` : `<span class="icon-btn placeholder" aria-hidden="true"></span>`}
   </div>
   <section class="card md" id="sec-weekly">${
-    text ? renderMarkdown(text) : `<p class="muted">${date ? "這週沒有每週回顧。" : "還沒有每週回顧（每週日 08:30 後產生）。"}</p>`
+    text ? renderMarkdown(text) : `<p class="muted">${date ? "這週沒有每週回顧。" : "還沒有每週回顧（每週日 20:45 後產生）。"}</p>`
   }</section>`;
 }
 
