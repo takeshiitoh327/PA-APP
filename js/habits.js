@@ -5,7 +5,8 @@
 // The machine lines in notes/habits.md look like:
 //   - week-starts: sun
 //   - exercise-days: sun, mon, tue, wed, sat
-//   - gym-per-week: 2
+//   - gym-per-week: 1
+//   - gym-days: tue, wed        (optional: preferred weight-training days)
 //   - meditation-time: 21:00
 
 import { addDays } from "./stats.js";
@@ -19,13 +20,13 @@ const dayKey = (date) => KEYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 
 // null when the file is missing or sets no exercise days.
 export function parseHabits(text) {
   if (!text) return null;
-  const t = { weekStarts: "sun", exerciseDays: [], gymPerWeek: 0, meditationTime: null };
+  const t = { weekStarts: "sun", exerciseDays: [], gymPerWeek: 0, gymDays: [], meditationTime: null };
   for (const raw of text.split("\n")) {
-    const m = /^- (week-starts|exercise-days|gym-per-week|meditation-time): (.+)$/.exec(raw.trim());
+    const m = /^- (week-starts|exercise-days|gym-per-week|gym-days|meditation-time): (.+)$/.exec(raw.trim());
     if (!m) continue;
     const v = m[2].trim();
     if (m[1] === "week-starts") t.weekStarts = v.toLowerCase().slice(0, 3);
-    else if (m[1] === "exercise-days") t.exerciseDays = v.split(",").map((d) => d.trim().toLowerCase().slice(0, 3)).filter((d) => KEYS.includes(d));
+    else if (m[1] === "exercise-days" || m[1] === "gym-days") t[m[1] === "gym-days" ? "gymDays" : "exerciseDays"] = v.split(",").map((d) => d.trim().toLowerCase().slice(0, 3)).filter((d) => KEYS.includes(d));
     else if (m[1] === "gym-per-week") t.gymPerWeek = parseInt(v, 10) || 0;
     else t.meditationTime = v;
   }
@@ -50,6 +51,7 @@ export function habitWeek(entries, ref, today, targets) {
     const med = entries.filter((e) => e.date === date && e.category === "meditation");
     days.push({
       date,
+      key: dayKey(date),
       weekdayZh: ZH[dayKey(date)],
       exerciseDay: planned.has(dayKey(date)),
       status: date < today ? "past" : date === today ? "today" : "future",
@@ -61,6 +63,19 @@ export function habitWeek(entries, ref, today, targets) {
   }
   const done = days.filter((d) => d.exercise.length);
   const gym = days.filter((d) => d.gym).length;
+  const gymNeeded = Math.max(0, targets.gymPerWeek - gym);
+  const left = days.filter((d) => d.exerciseDay && d.status !== "past" && !d.exercise.length).map((d) => d.date);
+  // Suggest weight training today when some is still needed and today is a
+  // preferred gym day, or no preferred day is left this week (catch up), or,
+  // with no preferred days set, when the days left are only just enough.
+  const td = days.find((d) => d.status === "today");
+  let suggestGym = false;
+  if (td && td.exerciseDay && !td.exercise.length && gymNeeded) {
+    const gymDays = targets.gymDays || [];
+    suggestGym = gymDays.length
+      ? gymDays.includes(td.key) || !days.some((d) => d.status === "future" && d.exerciseDay && gymDays.includes(d.key))
+      : gymNeeded >= left.length;
+  }
   const medDue = days.filter((d) => d.status === "past" || (d.status === "today" && d.meditated));
   const medDates = new Set(entries.filter((e) => e.category === "meditation").map((e) => e.date));
   let s = medDates.has(today) ? today : addDays(today, -1);
@@ -79,8 +94,9 @@ export function habitWeek(entries, ref, today, targets) {
       gym,
       minutes: days.reduce((a, d) => a + d.exercise.reduce((b, x) => b + x.minutes, 0), 0),
       missed: days.filter((d) => d.exerciseDay && d.status === "past" && !d.exercise.length).map((d) => d.date),
-      left: days.filter((d) => d.exerciseDay && d.status !== "past" && !d.exercise.length).map((d) => d.date),
-      gymNeeded: Math.max(0, targets.gymPerWeek - gym),
+      left,
+      gymNeeded,
+      suggestGym,
     },
     meditation: {
       days: medDue.filter((d) => d.meditated).length,

@@ -29,7 +29,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.92";
+const APP_VERSION = "V0.93";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -1198,7 +1198,7 @@ function habitsCard(entries, date, targets) {
   const td = w.days.find((d) => d.date === today);
   const hints = [];
   if (td && td.exerciseDay && !td.exercise.length) {
-    hints.push(w.exercise.gymNeeded >= w.exercise.left.length ? `今天運動日，建議重訓（本週還差 ${w.exercise.gymNeeded} 次）` : "今天運動日");
+    hints.push(w.exercise.suggestGym ? `今天運動日，建議重訓（本週還差 ${w.exercise.gymNeeded} 次）` : "今天運動日");
   }
   if (td && !td.meditated) hints.push(`${w.targets.meditationTime || "晚上"} 冥想`);
   return `<section class="card habits" id="sec-habits">

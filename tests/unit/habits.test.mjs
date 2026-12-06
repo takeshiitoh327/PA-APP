@@ -23,7 +23,7 @@ function check(name, fn) {
 
 export default [
   check("habits: targets are read from notes/habits.md; no file means no card", () => {
-    eq(parseHabits(HABITS), { weekStarts: "sun", exerciseDays: ["sun", "mon", "tue", "wed", "sat"], gymPerWeek: 2, meditationTime: "21:00" }, "targets");
+    eq(parseHabits(HABITS), { weekStarts: "sun", exerciseDays: ["sun", "mon", "tue", "wed", "sat"], gymPerWeek: 2, gymDays: [], meditationTime: "21:00" }, "targets");
     eq(parseHabits(null), null, "missing file");
     eq(parseHabits("# Habits\n\nnothing here\n"), null, "file without targets");
   }),
@@ -40,8 +40,24 @@ export default [
     eq([w.start, w.end], ["2026-12-06", "2026-12-12"], "week range");
     eq(w.days.map((d) => d.weekdayZh).join(""), "日一二三四五六", "weekdays");
     eq(w.days.map((d) => d.exerciseDay), [true, true, true, true, false, false, true], "exercise days");
-    eq(w.exercise, { sessions: 2, gym: 1, minutes: 90, missed: ["2026-12-07"], left: ["2026-12-08", "2026-12-09", "2026-12-12"], gymNeeded: 1 }, "exercise");
+    eq(w.exercise, { sessions: 2, gym: 1, minutes: 90, missed: ["2026-12-07"], left: ["2026-12-08", "2026-12-09", "2026-12-12"], gymNeeded: 1, suggestGym: false }, "exercise");
     eq(w.meditation, { days: 1, daysSoFar: 2, minutes: 10, streak: 0 }, "meditation");
+  }),
+  check("habits: once-a-week weight training is suggested on Tuesday or Wednesday, then caught up on the next exercise day", () => {
+    const t = parseHabits(HABITS.replace("- gym-per-week: 2\n", "- gym-per-week: 1\n- gym-days: tue, wed\n"));
+    eq(t.gymDays, ["tue", "wed"], "preferred days");
+    const gymTue = [e("2026-12-08", "exercise", 1, ["gym"], "重訓")];
+    const cases = [
+      ["2026-12-06", [], false, "Sunday: Tuesday is still ahead"],
+      ["2026-12-07", [], false, "Monday"],
+      ["2026-12-08", [], true, "Tuesday"],
+      ["2026-12-09", [], true, "Wednesday, Tuesday was missed"],
+      ["2026-12-09", gymTue, false, "Wednesday, already done on Tuesday"],
+      ["2026-12-12", [], true, "Saturday catches up"],
+      ["2026-12-12", gymTue, false, "Saturday, already done"],
+      ["2026-12-10", [], false, "Thursday is a rest day"],
+    ];
+    for (const [today, entries, want, label] of cases) eq(habitWeek(entries, today, today, t).exercise.suggestGym, want, label);
   }),
   check("habits: meditation streak counts back from today, or from yesterday before tonight's session", () => {
     const t = parseHabits(HABITS);
