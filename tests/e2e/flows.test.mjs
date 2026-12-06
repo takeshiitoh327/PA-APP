@@ -2,7 +2,7 @@
 // the phone, then check what was written to the (fake) GitHub repo.
 
 import { start, assert, eq, lineDiff, FIXTURES } from "../harness.mjs";
-import { EXERCISES } from "../../js/logfmt.js";
+import { EXERCISES, EXERCISE_PRESETS } from "../../js/logfmt.js";
 
 const LOG = "logs/2026-11.md";
 const REPAIRS = "field/repairs/2026-11.md";
@@ -44,6 +44,7 @@ export default [
       ["#/repairs", ".repair"],
       ["#/doms", "polygon.m"],
       ["#/health", "#view"],
+      ["#/weekly", "#sec-weekly"],
       ["#/outbox", "#view"],
       ["#/settings", "#view"],
     ];
@@ -163,6 +164,101 @@ export default [
       assert(app.gh.files[LOG].includes(`· exercise · 30m · ${tag === "other" ? "爬山" : label} #${tag}`), `exercise line for ${tag}`);
     }
   }),
+
+  flow("treadmill and exercise bike save as run and bike with the machine's name", async (app) => {
+    for (const [tag, name] of EXERCISE_PRESETS) {
+      await app.goto("#/log/2026-11-04");
+      await app.page.waitForSelector("[data-quick=exercise]");
+      await app.page.click("[data-quick=exercise]");
+      await app.page.click(`[data-name=${name}]`);
+      await app.page.click("#exercise-form button[type=submit]");
+      await app.page.waitForSelector(`.entry:has-text('${name}')`, { timeout: 8000 });
+      assert(app.gh.files[LOG].includes(`· exercise · 30m · ${name} #${tag}`), `exercise line for ${name}`);
+    }
+  }),
+
+  flow("meditation: saving directly and with the timer writes a meditation entry", async (app) => {
+    await app.goto("#/log/2026-11-04");
+    await app.page.waitForSelector("[data-quick=meditation]");
+    await app.page.click("[data-quick=meditation]");
+    await app.page.fill("#meditation-form [name=start]", "21:00");
+    const before = app.gh.files[LOG];
+    await app.page.click("#meditation-form button[type=submit]");
+    await waitPuts(app, 1);
+    eq(lineDiff(before, app.gh.files[LOG]), { added: ["- 21:00 · meditation · 10m · 冥想"], removed: [] }, "10 minutes is the default");
+
+    // The timer: the clock is pinned, so stopping right away records the 1-minute minimum.
+    await app.page.waitForSelector("[data-quick=meditation]");
+    await app.page.click("[data-quick=meditation]");
+    await app.page.click("[data-med='5']");
+    await app.page.click("#med-start");
+    assert(await app.page.locator("#med-timer").isVisible(), "timer is shown");
+    eq(await app.page.locator("#med-clock").innerText(), "5:00", "countdown starts at the chosen length");
+    const mid = app.gh.files[LOG];
+    await app.page.click("#med-stop");
+    await waitPuts(app, 2);
+    eq(lineDiff(mid, app.gh.files[LOG]), { added: ["- 20:00 · meditation · 1m · 冥想"], removed: [] }, "stopped timer records its start and at least one minute");
+  }),
+
+  flow(
+    "today: weekly exercise and meditation card follows notes/habits.md and opens the meditation form",
+    async (app) => {
+      await app.goto("#/today");
+      await app.page.waitForSelector("#sec-habits");
+      const card = app.page.locator("#sec-habits");
+      eq(await card.locator(".hh").allTextContents(), ["日", "一", "二", "三", "四", "五", "六"], "week starts on Sunday");
+      eq((await card.locator("h2").innerText()).replace(/\s+/g, " ").trim(), "運動・冥想 11/1–11/7", "week range");
+      const cells = await card.locator(".hb").evaluateAll((els) => els.map((el) => el.className.replace("hb ", "")));
+      eq(cells.slice(0, 7), ["miss", "miss", "on", "todo", "rest", "rest", "todo"], "exercise row");
+      eq(cells.slice(7), ["miss", "miss", "on", "todo", "todo", "todo", "todo"], "meditation row");
+      const text = (await card.innerText()).replace(/\s+/g, " ");
+      assert(text.includes("運動 1/5（重訓 0/2）・冥想 1/3 天"), `totals:\n${text}`);
+      assert(text.includes("今天運動日，建議重訓（本週還差 2 次）・21:00 冥想"), `hints:\n${text}`);
+      await card.locator("[data-open-quick=meditation]").click();
+      await app.page.waitForSelector("#meditation-form:not([hidden])", { timeout: 8000 });
+      eq(app.gh.puts.length, 0, "the card must not write anything");
+    },
+    {
+      files: {
+        ...FIXTURES,
+        "notes/habits.md": "# Habits\n\n- week-starts: sun\n- exercise-days: sun, mon, tue, wed, sat\n- gym-per-week: 2\n- meditation-time: 21:00\n",
+        "logs/2026-11.md": FIXTURES["logs/2026-11.md"].replace("- 18:30 · exercise", "- 06:00 · meditation · 10m · 冥想\n- 18:30 · exercise"),
+      },
+    }
+  ),
+
+  flow("today: no habits card without notes/habits.md", async (app) => {
+    await app.goto("#/today");
+    await app.page.waitForSelector("#sec-log");
+    await app.page.waitForTimeout(300);
+    eq(await app.page.locator("#sec-habits").count(), 0, "card hidden");
+  }),
+
+  flow(
+    "weekly: the newest review opens, older ones are a tap away",
+    async (app) => {
+      await app.goto("#/weekly");
+      await app.page.waitForSelector("#sec-weekly li");
+      eq(await app.page.locator(".datenav strong").innerText(), "2026 年 11/1（日）", "newest review");
+      eq(await app.page.locator("#sec-weekly li").innerText(), "運動 4/5", "newest review's content");
+      assert(await app.page.locator("nav.tabs a.active[data-tab=today]").count(), "today tab stays highlighted");
+      eq(await app.page.locator("a[aria-label=下一週]").count(), 0, "nothing newer");
+      await app.page.click("a[aria-label=上一週]");
+      await app.page.waitForSelector("#sec-weekly li:has-text('運動 3/5')");
+      assert(await app.page.locator("a.pill:has-text('最新一週')").count(), "link back to the newest");
+      eq(await app.page.locator("a[aria-label=上一週]").count(), 0, "no older review");
+      await app.goto("#/weekly/2026-10-11");
+      await app.page.waitForSelector("text=這週沒有每週回顧");
+    },
+    {
+      files: {
+        ...FIXTURES,
+        "weekly/README.md": "# Weekly reviews\n",
+        "weekly/2026-10-25.md": "# 每週回顧 — 10/18–10/24\n\n## 運動・冥想\n- 運動 3/5\n",
+        "weekly/2026-11-01.md": "# 每週回顧 — 10/25–10/31\n\n## 運動・冥想\n- 運動 4/5\n",
+      },
+    }
+  ),
 
   flow("repair: add, edit in place, move to another month, cancel", async (app) => {
     await app.goto("#/repairs/2026-11-04");

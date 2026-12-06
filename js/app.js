@@ -3,6 +3,7 @@ import {
   CATEGORIES,
   CATEGORY_LABEL,
   EXERCISES,
+  EXERCISE_PRESETS,
   PHASES,
   CREW_PHASES,
   PHASE_GROUPS,
@@ -23,11 +24,12 @@ import * as outbox from "./outbox.js";
 import { STATUS_PATH, parseClosed } from "./projects.js";
 import { ESTIMATE_PATH, ESTIMATE_FIELDS, parseEstimates, estimateTotal, sumInputs, inputLine } from "./estimates.js";
 import { MUSCLES, FRONT, BACK } from "./muscles.js";
+import { HABITS_PATH, parseHabits, habitWeek } from "./habits.js";
 import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./repairs.js";
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.91";
+const APP_VERSION = "V0.92";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
 
@@ -333,6 +335,7 @@ const routes = {
   brief: (d) => viewToday(d, "brief"),
   review: (d) => viewToday(d, "review"),
   log: viewLog,
+  weekly: viewWeekly,
   stats: viewStats,
   settings: viewSettings,
 };
@@ -345,7 +348,7 @@ async function route() {
   routeSeq++;
   const [, name = "today", arg] = location.hash.split("/");
   const handler = routes[name] || viewToday;
-  document.querySelectorAll("nav.tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === (name === "brief" || name === "review" ? "today" : name === "projects" ? "stats" : name)));
+  document.querySelectorAll("nav.tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === (name === "brief" || name === "review" || name === "weekly" ? "today" : name === "projects" ? "stats" : name)));
   if (!settings.token && name !== "settings") return viewSettings(null, true);
   try {
     await handler(arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : null);
@@ -438,12 +441,14 @@ async function viewToday(date, focus) {
   date = date || todayTaipei();
   titleEl.textContent = "今天";
   loading();
-  const [brief, review, month, all] = await Promise.all([
+  const [brief, review, month, all, habitsText] = await Promise.all([
     getText(`briefs/${date}.md`),
     getText(`reviews/${date}.md`),
     getMonth(date.slice(0, 7)),
     allLogs().catch(() => ({ entries: [] })),
+    getText(HABITS_PATH).catch(() => null),
   ]);
+  const habits = parseHabits(habitsText);
   const day = month.days.get(date);
   const entries = day ? day.entries : [];
   const work = entries.filter((e) => e.category !== "plan");
@@ -469,6 +474,7 @@ async function viewToday(date, focus) {
         : `<p class="muted">${isToday ? "今天還沒有紀錄。" : "這天沒有紀錄。"}</p>`
     }
   </section>
+  ${habits ? habitsCard(all.entries, date, habits) : ""}
   ${isToday ? brushReminder(all.entries, date) : ""}
   ${
     plans.length
@@ -486,6 +492,8 @@ async function viewToday(date, focus) {
     ${review ? renderMarkdown(review) : `<p class="muted">${isToday ? "晚上回顧還沒產生（每天 20:30 後）。" : "這天沒有晚上回顧。"}</p>`}
   </section>`;
   pinScamAlerts();
+  view.querySelectorAll("[data-open-quick]").forEach((a) => a.addEventListener("click", () => requestQuick(a.dataset.openQuick)));
+  bindTips(view);
   if (focus) document.getElementById(`sec-${focus}`)?.scrollIntoView({ block: "start" });
   if (isToday) loadWeather(date, day);
 }
@@ -668,6 +676,7 @@ async function viewLog(date) {
     <div class="chips">
       <button type="button" class="chip" data-quick="sleep">😴 睡眠</button>
       <button type="button" class="chip" data-quick="exercise">🏃 運動</button>
+      <button type="button" class="chip" data-quick="meditation">🧘 冥想</button>
       <a class="chip" href="#/repairs/${date}">🔧 維修</a>
       <a class="chip" href="#/doms/${date}">💪 痠痛</a>
     </div>
@@ -687,7 +696,7 @@ async function viewLog(date) {
       <label>項目
         <div class="chips" id="ex-chips">${EXERCISES.map(
           ([v, l], i) => `<button type="button" class="chip ${i === 0 ? "on" : ""}" data-ex="${v}">${l}</button>`
-        ).join("")}</div>
+        ).join("")}${EXERCISE_PRESETS.map(([v, l]) => `<button type="button" class="chip" data-ex="${v}" data-name="${l}">${l}</button>`).join("")}</div>
       </label>
       <label id="ex-other-row" hidden>運動名稱<input type="text" name="other" placeholder="例如：爬山"></label>
       <div class="row">
@@ -699,6 +708,21 @@ async function viewLog(date) {
         <label>（分鐘）<input type="number" name="dm" min="0" max="59" step="5" inputmode="numeric" value="30"></label>
       </div>
       <div class="form-actions"><button type="submit" class="btn primary">儲存運動</button></div>
+    </form>
+    <form id="meditation-form" class="quick-form" hidden autocomplete="off">
+      <div class="row">
+        <label>開始<input type="time" name="start" required value="${nowTaipei(1)}"></label>
+      </div>
+      <label>時長
+        <div class="chips" id="med-chips">${MED_MINUTES.map((m) => `<button type="button" class="chip ${m === 10 ? "on" : ""}" data-med="${m}">${m} 分</button>`).join("")}</div>
+      </label>
+      <p class="muted hint">做不到完整的冥想時，1 分鐘生理嘆息也算：鼻子連吸兩口氣，再慢慢長長吐氣。</p>
+      <div class="med-timer" id="med-timer" hidden>
+        <div class="med-clock" id="med-clock">10:00</div>
+        <p class="muted hint" id="med-cue">吸氣・再吸一口・長長吐氣</p>
+        <button type="button" class="btn" id="med-stop">結束並儲存</button>
+      </div>
+      <div class="form-actions" id="med-actions"><button type="button" class="btn" id="med-start">⏱ 開始計時</button><button type="submit" class="btn primary">直接儲存</button></div>
     </form>
   </section>
   <section class="card" id="form-card">
@@ -856,12 +880,14 @@ async function viewLog(date) {
 
   const sleepForm = document.getElementById("sleep-form");
   const exForm = document.getElementById("exercise-form");
+  const medForm = document.getElementById("meditation-form");
   let exercise = EXERCISES[0][0];
+  let exerciseName = null;
   document.getElementById("quick-card").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-quick]");
     if (!b) return;
     const kind = b.dataset.quick;
-    const forms = { sleep: sleepForm, exercise: exForm };
+    const forms = { sleep: sleepForm, exercise: exForm, meditation: medForm };
     for (const [k, f] of Object.entries(forms)) f.hidden = k !== kind || !f.hidden;
     document.querySelectorAll("[data-quick]").forEach((c) => c.classList.toggle("on", c === b && !forms[kind].hidden));
   });
@@ -893,6 +919,7 @@ async function viewLog(date) {
     const b = ev.target.closest("[data-ex]");
     if (!b) return;
     exercise = b.dataset.ex;
+    exerciseName = b.dataset.name || null;
     document.querySelectorAll("#ex-chips .chip").forEach((c) => c.classList.toggle("on", c === b));
     document.getElementById("ex-other-row").hidden = exercise !== "other";
   });
@@ -900,7 +927,7 @@ async function viewLog(date) {
     ev.preventDefault();
     const hours = (parseFloat(exForm.dh.value) || 0) + (parseFloat(exForm.dm.value) || 0) / 60;
     if (!hours) return toast("請填運動時長", true);
-    const name = exercise === "other" ? exForm.other.value.trim() || "運動" : EXERCISE_LABEL[exercise];
+    const name = exercise === "other" ? exForm.other.value.trim() || "運動" : exerciseName || EXERCISE_LABEL[exercise];
     const km = parseFloat(exForm.km.value);
     const line = buildEntryLine({
       time: exForm.start.value,
@@ -916,6 +943,10 @@ async function viewLog(date) {
       viewLog(date);
     }
   });
+
+  wireMeditation(medForm, date, busy);
+  const quick = consumeQuickRequest();
+  if (quick) document.querySelector(`#quick-card [data-quick="${quick}"]`)?.click();
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -1061,6 +1092,149 @@ const BRUSH_DAYS = 30;
 
 function brushChanges(entries) {
   return entries.filter((e) => e.tags.includes(BRUSH_TAG)).sort((a, b) => (a.date + a.time < b.date + b.time ? 1 : -1));
+}
+
+// ---------- meditation and weekly habits ----------
+
+const MED_MINUTES = [1, 3, 5, 10, 15, 20];
+const QUICK_KEY = "pa-app.open-quick";
+
+// The today page's 🧘 button opens the log page with the meditation form open.
+function requestQuick(kind) {
+  try {
+    sessionStorage.setItem(QUICK_KEY, kind);
+  } catch {}
+}
+function consumeQuickRequest() {
+  try {
+    const kind = sessionStorage.getItem(QUICK_KEY);
+    sessionStorage.removeItem(QUICK_KEY);
+    return kind;
+  } catch {
+    return null;
+  }
+}
+
+let medTimer = null; // { start, end, minutes, interval, lock }
+function stopMedTimer() {
+  if (!medTimer) return;
+  clearInterval(medTimer.interval);
+  medTimer.lock?.release?.().catch(() => {});
+  medTimer = null;
+}
+
+function wireMeditation(f, date, busy) {
+  stopMedTimer();
+  let minutes = 10;
+  const clock = document.getElementById("med-clock");
+  const timerBox = document.getElementById("med-timer");
+  const actions = document.getElementById("med-actions");
+  const save = async (mins, btn) => {
+    const line = buildEntryLine({ time: f.start.value, category: "meditation", hours: mins / 60, text: "冥想" });
+    const ok = await busy(btn, () => writeLog(date, { a: "add", line }));
+    if (ok) {
+      toast(`冥想 ${mins} 分鐘已記錄`);
+      viewLog(date);
+    }
+    return ok;
+  };
+  document.getElementById("med-chips").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-med]");
+    if (!b || medTimer) return;
+    minutes = Number(b.dataset.med);
+    f.querySelectorAll("[data-med]").forEach((c) => c.classList.toggle("on", c === b));
+  });
+  f.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    save(minutes, f.querySelector("button[type=submit]"));
+  });
+  const show = () => {
+    if (!medTimer || !document.body.contains(clock)) return stopMedTimer();
+    const left = Math.max(0, Math.ceil((medTimer.end - Date.now()) / 1000));
+    clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    if (left === 0) finish(medTimer.minutes);
+  };
+  const finish = (mins) => {
+    stopMedTimer();
+    try {
+      navigator.vibrate?.([200, 100, 200]);
+    } catch {}
+    save(mins, document.getElementById("med-stop"));
+  };
+  document.getElementById("med-start").addEventListener("click", async () => {
+    f.start.value = nowTaipei(1);
+    medTimer = { start: Date.now(), end: Date.now() + minutes * 60000, minutes, interval: setInterval(show, 250), lock: null };
+    timerBox.hidden = false;
+    actions.hidden = true;
+    show();
+    try {
+      medTimer.lock = await navigator.wakeLock?.request("screen");
+    } catch {}
+  });
+  document.getElementById("med-stop").addEventListener("click", () => {
+    if (!medTimer) return;
+    finish(Math.max(1, Math.round((Date.now() - medTimer.start) / 60000)));
+  });
+}
+
+function habitsCard(entries, date, targets) {
+  const today = todayTaipei();
+  const w = habitWeek(entries, date, today, targets);
+  const exCell = (d) => {
+    if (d.exercise.length) {
+      const tip = `${md(d.date)}（${d.weekdayZh}）${d.exercise.map((x) => `${x.plain || EXERCISE_LABEL[x.type] || x.type}${x.minutes ? ` ${x.minutes} 分` : ""}`).join("、")}`;
+      return `<span class="hb on${d.gym ? " gym" : ""}" data-tip="${esc(tip)}">${d.gym ? "💪" : "✓"}</span>`;
+    }
+    if (!d.exerciseDay) return `<span class="hb rest" title="休息日">·</span>`;
+    return d.status === "past" ? `<span class="hb miss" title="沒有紀錄">✗</span>` : `<span class="hb todo" title="運動日">○</span>`;
+  };
+  const medCell = (d) =>
+    d.meditated
+      ? `<span class="hb on" data-tip="${esc(`${md(d.date)}（${d.weekdayZh}）冥想 ${d.meditationMinutes} 分`)}">✓</span>`
+      : d.status === "past"
+      ? `<span class="hb miss" title="沒有紀錄">✗</span>`
+      : `<span class="hb todo">○</span>`;
+  const head = w.days.map((d) => `<span class="hh${d.date === today ? " now" : ""}">${d.weekdayZh}</span>`).join("");
+  const td = w.days.find((d) => d.date === today);
+  const hints = [];
+  if (td && td.exerciseDay && !td.exercise.length) {
+    hints.push(w.exercise.gymNeeded >= w.exercise.left.length ? `今天運動日，建議重訓（本週還差 ${w.exercise.gymNeeded} 次）` : "今天運動日");
+  }
+  if (td && !td.meditated) hints.push(`${w.targets.meditationTime || "晚上"} 冥想`);
+  return `<section class="card habits" id="sec-habits">
+    <div class="card-head"><h2>運動・冥想 <small class="muted">${md(w.start)}–${md(w.end)}</small></h2><a class="btn small" href="#/weekly">📅 週回顧</a></div>
+    <div class="habit-grid"><span class="hl"></span>${head}<span class="hl">運動</span>${w.days.map(exCell).join("")}<span class="hl">冥想</span>${w.days.map(medCell).join("")}</div>
+    <p class="muted totals">運動 ${w.exercise.sessions}/${w.targets.sessions}（重訓 ${w.exercise.gym}/${w.targets.gym}）・冥想 ${w.meditation.days}/${w.meditation.daysSoFar} 天${w.meditation.streak > 1 ? `・連續 ${w.meditation.streak} 天` : ""}</p>
+    ${
+      date === today
+        ? `${hints.length ? `<p class="habit-hint">${esc(hints.join("・"))}</p>` : ""}<div class="chips"><a class="chip" href="#/log/${today}" data-open-quick="exercise">🏃 記運動</a><a class="chip" href="#/log/${today}" data-open-quick="meditation">🧘 冥想</a></div>`
+        : ""
+    }
+  </section>`;
+}
+
+async function viewWeekly(date) {
+  const seq = routeSeq;
+  titleEl.textContent = "每週回顧";
+  loading();
+  const names = await remoteList("weekly");
+  const files = names.filter((n) => /^\d{4}-\d{2}-\d{2}\.md$/.test(n)).map((n) => n.slice(0, 10)).sort();
+  date = date || files[files.length - 1] || null;
+  const text = date ? await getText(`weekly/${date}.md`) : null;
+  if (seq !== routeSeq) return; // the user moved on while this page was loading
+  const i = files.indexOf(date);
+  const prev = i > 0 ? files[i - 1] : i === -1 ? files.filter((d) => d < date).pop() : null;
+  const next = i >= 0 && i < files.length - 1 ? files[i + 1] : i === -1 ? files.find((d) => d > date) : null;
+  view.innerHTML = `<div class="datenav">
+    ${prev ? `<a class="icon-btn" href="#/weekly/${prev}" aria-label="上一週">‹</a>` : `<span class="icon-btn placeholder" aria-hidden="true"></span>`}
+    <div class="datenav-label"><strong>${date ? `${date.slice(0, 4)} 年 ${md(date)}（日）` : "每週回顧"}</strong>${
+      date && date !== files[files.length - 1] && files.length ? `<a class="pill link" href="#/weekly/${files[files.length - 1]}">最新一週</a>` : ""
+    }</div>
+    ${next ? `<a class="icon-btn" href="#/weekly/${next}" aria-label="下一週">›</a>` : `<span class="icon-btn placeholder" aria-hidden="true"></span>`}
+  </div>
+  <section class="card md" id="sec-weekly">${
+    text ? renderMarkdown(text) : `<p class="muted">${date ? "這週沒有每週回顧。" : "還沒有每週回顧（每週日 08:30 後產生）。"}</p>`
+  }</section>`;
 }
 
 function brushReminder(entries, today) {

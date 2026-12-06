@@ -20,6 +20,7 @@ export const CATEGORIES = [
   ["idea", "想法"],
   ["exercise", "運動"],
   ["sleep", "睡眠"],
+  ["meditation", "冥想"],
   ["plan", "計畫"],
 ];
 
@@ -84,6 +85,13 @@ export const EXERCISES = [
   ["badminton", "羽球"],
   ["pickleball", "匹克球"],
   ["other", "其他運動"],
+];
+
+// Indoor machines are logged as their exercise type with the machine's name
+// as the text (`跑步機 #run`, `健身車 #bike`), as the log skill describes.
+export const EXERCISE_PRESETS = [
+  ["run", "跑步機"],
+  ["bike", "健身車"],
 ];
 
 // Sleep is filed under the day you wake up, with its bedtime as the time,

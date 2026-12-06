@@ -1,0 +1,53 @@
+// Checks for js/habits.js: reading notes/habits.md and the weekly record.
+// The expected numbers match `scripts/log_stats.py --habits` in the
+// personal-assistant repo for the same entries.
+
+import { eq } from "../harness.mjs";
+import { parseHabits, habitWeek } from "../../js/habits.js";
+
+const HABITS = `# Habits
+
+## Targets
+
+- week-starts: sun
+- exercise-days: sun, mon, tue, wed, sat
+- gym-per-week: 2
+- meditation-time: 21:00
+`;
+
+const e = (date, category, hours, tags = [], plain = "") => ({ date, category, hours, tags, plain });
+
+function check(name, fn) {
+  return { name, run: fn };
+}
+
+export default [
+  check("habits: targets are read from notes/habits.md; no file means no card", () => {
+    eq(parseHabits(HABITS), { weekStarts: "sun", exerciseDays: ["sun", "mon", "tue", "wed", "sat"], gymPerWeek: 2, meditationTime: "21:00" }, "targets");
+    eq(parseHabits(null), null, "missing file");
+    eq(parseHabits("# Habits\n\nnothing here\n"), null, "file without targets");
+  }),
+  check("habits: week runs Sunday to Saturday and counts sessions, gym, misses and meditation", () => {
+    const t = parseHabits(HABITS);
+    const entries = [
+      e("2026-12-06", "exercise", 1, ["gym"], "重訓"),
+      e("2026-12-06", "meditation", 10 / 60),
+      e("2026-12-05", "meditation", 5 / 60), // previous week (Saturday)
+      e("2026-12-10", "exercise", 0.5, ["run"], "跑步機"), // Thursday, a rest day
+      e("2026-12-08", "work", 3),
+    ];
+    const w = habitWeek(entries, "2026-12-08", "2026-12-08", t);
+    eq([w.start, w.end], ["2026-12-06", "2026-12-12"], "week range");
+    eq(w.days.map((d) => d.weekdayZh).join(""), "日一二三四五六", "weekdays");
+    eq(w.days.map((d) => d.exerciseDay), [true, true, true, true, false, false, true], "exercise days");
+    eq(w.exercise, { sessions: 2, gym: 1, minutes: 90, missed: ["2026-12-07"], left: ["2026-12-08", "2026-12-09", "2026-12-12"], gymNeeded: 1 }, "exercise");
+    eq(w.meditation, { days: 1, daysSoFar: 2, minutes: 10, streak: 0 }, "meditation");
+  }),
+  check("habits: meditation streak counts back from today, or from yesterday before tonight's session", () => {
+    const t = parseHabits(HABITS);
+    const med = ["2026-12-04", "2026-12-05", "2026-12-06"].map((d) => e(d, "meditation", 0.1));
+    eq(habitWeek(med, "2026-12-07", "2026-12-07", t).meditation.streak, 3, "today not done yet");
+    eq(habitWeek(med, "2026-12-06", "2026-12-06", t).meditation.streak, 3, "today done");
+    eq(habitWeek(med, "2026-12-08", "2026-12-08", t).meditation.streak, 0, "a day was missed");
+  }),
+];

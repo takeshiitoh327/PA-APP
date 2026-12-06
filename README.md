@@ -8,6 +8,9 @@ A small PWA front end for a private `personal-assistant` repo: today's morning b
 
 - `#/today[/YYYY-MM-DD]`: the day's log entries, open commitments, brief and review. `#/brief/DATE` and `#/review/DATE` jump to that section (used by the Telegram alerts).
 - `#/log[/YYYY-MM-DD]`: add, edit or delete log entries, close plans, set the day's mood.
+- `#/weekly[/YYYY-MM-DD]`: the Sunday weekly review from `weekly/`, newest first, with links to older weeks.
+- Today page: a 運動・冥想 card for the week (Sunday to Saturday) against the targets in `notes/habits.md`; hidden when that file is missing. `js/habits.js` mirrors `log_stats.py --habits`.
+- Log page → 快速記錄 → 🧘 冥想: save a meditation entry (`- 21:00 · meditation · 10m · 冥想`) directly or with a countdown timer; 🏃 運動 also has 跑步機 and 健身車 (saved as `#run` and `#bike`).
 - `#/stats`: hours by category, per-day chart, tags, metrics, mood, commitments, heatmap for a week, month, year, all time or a custom range.
 - `#/settings`: token and repo.
 

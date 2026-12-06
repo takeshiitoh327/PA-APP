@@ -509,3 +509,22 @@ h3.sub { font-size: .9rem; margin: 14px 0 6px; color: var(--muted, #999); font-w
 .legend .avg-key { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--text-2); }
 #sleep-mode { margin-bottom: 10px; }
 .icon-btn:disabled { opacity: .3; }
+
+/* Weekly exercise and meditation card on 今天 */
+.habit-grid { display: grid; grid-template-columns: 2.6em repeat(7, 1fr); gap: 4px; align-items: center; margin: 6px 0 4px; }
+.habit-grid .hl { font-size: .8rem; color: var(--text-2); }
+.habit-grid .hh { text-align: center; font-size: .8rem; color: var(--muted); }
+.habit-grid .hh.now { color: var(--accent); font-weight: 700; }
+.hb { display: flex; align-items: center; justify-content: center; height: 30px; border-radius: 8px; background: var(--surface-2); font-size: .9rem; color: var(--muted); }
+.hb.on { background: color-mix(in srgb, var(--series-3) 28%, var(--surface)); color: var(--text); font-weight: 700; cursor: pointer; }
+.hb.on.gym { background: color-mix(in srgb, var(--series-1) 26%, var(--surface)); }
+.hb.miss { color: var(--danger); }
+.hb.rest { background: transparent; }
+.hb.todo { border: 1px dashed var(--border); background: transparent; }
+.habit-hint { margin: 4px 0 8px; font-weight: 600; }
+
+/* Meditation timer */
+.med-timer { text-align: center; padding: 12px 0 4px; }
+.med-clock { font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.icon-btn.placeholder { visibility: hidden; }
+.card-head h2 small { font-size: .8rem; font-weight: normal; }
