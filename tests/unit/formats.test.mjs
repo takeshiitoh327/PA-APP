@@ -7,6 +7,7 @@ import path from "node:path";
 import { ROOT, assert, eq } from "../harness.mjs";
 import { buildEntryLine, parseEntryLine, addEntry, replaceEntry, parseMonth, setMood, formatDuration, parseDuration, EXERCISES } from "../../js/logfmt.js";
 import { parseClosed, setClosed } from "../../js/projects.js";
+import { listed } from "../../js/push.js";
 import { addRepair, removeRepair, replaceRepair, parseRepairs, buildRepair, FIELDS } from "../../js/repairs.js";
 
 const RUNS = 300;
@@ -51,6 +52,16 @@ function property(name, fn) {
 }
 
 export default [
+  {
+    name: "push: a subscription the scheduled run removed as expired is detected",
+    run() {
+      const list = JSON.stringify([{ device: "Android", endpoint: "https://push.example/a", keys: {} }]);
+      eq(listed(list, "https://push.example/a"), true, "listed endpoint");
+      eq(listed("[]\n", "https://push.example/a"), false, "removed as expired");
+      eq(listed(null, "https://push.example/a"), false, "no file yet");
+      eq(listed("{broken", "https://push.example/a"), true, "unreadable file: do not warn");
+    },
+  },
   {
     name: "APP_VERSION and service worker cache name match",
     run() {

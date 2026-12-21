@@ -5,7 +5,8 @@
 
 export const VAPID_PUBLIC_KEY =
   "BL5kMgWm6VEtc0PPvLb6faE93pdj2rnx-BCHkm7ZgmBIK6IYchUEFMvczC85lYeDvgrhCGby4ytAtDytCcjd_TQ";
-const PATH = "config/push-subscriptions.json";
+export const PUSH_PATH = "config/push-subscriptions.json";
+const PATH = PUSH_PATH;
 
 export function pushSupported() {
   return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -32,6 +33,17 @@ function usesCurrentKey(sub) {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
+// True when the list in the repo holds this endpoint. The scheduled runs
+// remove a subscription that the push service reports as expired (404/410),
+// while the phone may still hold it.
+export function listed(text, endpoint) {
+  try {
+    return (text ? JSON.parse(text) : []).some((s) => s.endpoint === endpoint);
+  } catch {
+    return true;
+  }
+}
+
 // Returns { sub, stale }: stale is true when the phone holds a subscription
 // for an old key and needs to subscribe again.
 export async function currentSubscription() {
@@ -55,13 +67,15 @@ function remove(text, endpoint) {
   return JSON.stringify(list.filter((s) => s.endpoint !== endpoint), null, 2) + "\n";
 }
 
-export async function enablePush(repo) {
+// fresh: drop the phone's current subscription first and get a new one
+// (used when the push service already reported the old one as expired).
+export async function enablePush(repo, { fresh = false } = {}) {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("通知權限被拒絕。請到手機設定 → 應用程式 → Chrome（或助理）→ 通知，允許後再試");
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   let oldEndpoint = null;
-  if (sub && !usesCurrentKey(sub)) {
+  if (sub && (fresh || !usesCurrentKey(sub))) {
     oldEndpoint = sub.endpoint;
     await sub.unsubscribe();
     sub = null;

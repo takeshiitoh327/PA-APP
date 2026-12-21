@@ -30,9 +30,9 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.98";
+const APP_VERSION = "V0.99";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
-import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest } from "./push.js";
+import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, PUSH_PATH } from "./push.js";
 
 const TZ = "Asia/Taipei";
 const view = document.getElementById("view");
@@ -2814,14 +2814,26 @@ async function renderPush() {
   }
   const { sub, stale } = await currentSubscription().catch(() => ({ sub: null, stale: false }));
   const denied = Notification.permission === "denied";
-  status.textContent = sub
-    ? "✓ 已開啟。晨報（08:00）和晚上回顧（21:00）會從這個 app 跳通知。"
+  // The phone still holds a subscription the repo no longer lists: the push
+  // service reported it expired, so no notification reaches this phone.
+  let dropped = false;
+  if (sub) {
+    cache.files.delete(PUSH_PATH);
+    const text = await getText(PUSH_PATH).catch(() => undefined);
+    dropped = text !== undefined && !listed(text, sub.endpoint);
+  }
+  status.textContent = dropped
+    ? "⚠️ 這支手機的通知已失效（推播服務回報過期），晨報和晚上回顧收不到。請按「重新開啟通知」。"
+    : sub
+    ? "✓ 已開啟。晨報和晚上回顧會從這個 app 跳通知。"
     : stale
     ? "通知金鑰已更新，請按「開啟通知」重新開啟一次。"
     : denied
     ? "通知權限被封鎖了。請到手機設定 → 應用程式 → Chrome → 通知，允許後再回來開啟。"
     : "還沒開啟。開啟後，晨報和晚上回顧會直接從這個 app 跳通知。";
-  actions.innerHTML = sub
+  actions.innerHTML = dropped
+    ? `<button type="button" class="btn primary" id="push-renew">重新開啟通知</button>`
+    : sub
     ? `<button type="button" class="btn ghost" id="push-test">本機測試</button><button type="button" class="btn ghost danger" id="push-off">關閉通知</button>`
     : `<button type="button" class="btn primary" id="push-on" ${denied ? "disabled" : ""}>開啟通知</button>`;
   const run = async (btn, fn, done) => {
@@ -2835,6 +2847,7 @@ async function renderPush() {
     renderPush();
   };
   document.getElementById("push-on")?.addEventListener("click", (ev) => run(ev.target, () => enablePush(repo), "通知已開啟"));
+  document.getElementById("push-renew")?.addEventListener("click", (ev) => run(ev.target, () => enablePush(repo, { fresh: true }), "通知已重新開啟"));
   document.getElementById("push-off")?.addEventListener("click", (ev) => {
     if (confirm("關閉這支手機的通知？")) run(ev.target, () => disablePush(repo), "通知已關閉");
   });
