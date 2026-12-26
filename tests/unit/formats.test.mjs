@@ -7,7 +7,7 @@ import path from "node:path";
 import { ROOT, assert, eq } from "../harness.mjs";
 import { buildEntryLine, parseEntryLine, addEntry, replaceEntry, parseMonth, setMood, formatDuration, parseDuration, EXERCISES } from "../../js/logfmt.js";
 import { parseClosed, setClosed } from "../../js/projects.js";
-import { listed } from "../../js/push.js";
+import { listed, nudgeKind } from "../../js/push.js";
 import { addRepair, removeRepair, replaceRepair, parseRepairs, buildRepair, FIELDS } from "../../js/repairs.js";
 
 const RUNS = 300;
@@ -60,6 +60,19 @@ export default [
       eq(listed("[]\n", "https://push.example/a"), false, "removed as expired");
       eq(listed(null, "https://push.example/a"), false, "no file yet");
       eq(listed("{broken", "https://push.example/a"), true, "unreadable file: do not warn");
+    },
+  },
+  {
+    name: "push: today-page banner shows when App notifications stopped",
+    run() {
+      const sub = { endpoint: "https://push.example/a" };
+      const list = JSON.stringify([{ endpoint: "https://push.example/a" }]);
+      eq(nudgeKind({ sub, stale: false, permission: "granted", text: list }), "ok", "working: no banner");
+      eq(nudgeKind({ sub, stale: false, permission: "granted", text: "[]" }), "dropped", "removed as expired");
+      eq(nudgeKind({ sub, stale: false, permission: "granted", text: undefined }), "ok", "list unreadable: no banner");
+      eq(nudgeKind({ sub: null, stale: false, permission: "default", text: undefined }), "off", "permission reset");
+      eq(nudgeKind({ sub: null, stale: false, permission: "denied", text: undefined }), "denied", "blocked");
+      eq(nudgeKind({ sub: null, stale: true, permission: "granted", text: undefined }), "stale", "old key");
     },
   },
   {

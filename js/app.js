@@ -30,9 +30,9 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V0.99";
+const APP_VERSION = "V1.00";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
-import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, PUSH_PATH } from "./push.js";
+import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, nudgeKind, PUSH_PATH } from "./push.js";
 
 const TZ = "Asia/Taipei";
 const view = document.getElementById("view");
@@ -501,6 +501,63 @@ async function viewToday(date, focus) {
   bindTips(view);
   if (focus) document.getElementById(`sec-${focus}`)?.scrollIntoView({ block: "start" });
   if (isToday) loadWeather(date, day);
+  if (isToday) pushNudge(seq);
+}
+
+// App notifications can stop without the phone saying so: Chrome or Android
+// may reset the permission, or the push service may expire the subscription
+// (the scheduled run then drops it from the repo). Show a banner at the top
+// of the today page with a one-tap fix, unless the user turned them off here.
+const PUSH_OFF_KEY = "pa-push-off";
+const pushTurnedOff = () => {
+  try {
+    return localStorage.getItem(PUSH_OFF_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const setPushOff = (off) => {
+  try {
+    if (off) localStorage.setItem(PUSH_OFF_KEY, "1");
+    else localStorage.removeItem(PUSH_OFF_KEY);
+  } catch {
+    // private mode: the banner may show again, which is harmless
+  }
+};
+
+async function pushState() {
+  const { sub, stale } = await currentSubscription();
+  const text = sub ? await getText(PUSH_PATH).catch(() => undefined) : undefined;
+  return nudgeKind({ sub, stale, permission: Notification.permission, text });
+}
+
+async function pushNudge(seq) {
+  if (!pushSupported() || pushTurnedOff()) return;
+  const state = await pushState().catch(() => "ok");
+  if (state === "ok" || seq !== routeSeq) return;
+  document.getElementById("push-nudge")?.remove();
+  const el = document.createElement("section");
+  el.id = "push-nudge";
+  el.className = "card push-nudge";
+  el.innerHTML =
+    state === "denied"
+      ? `<p><strong>🔕 App 通知被封鎖了</strong>，晨報和晚上回顧不會從 App 跳通知。</p><p class="muted">到手機設定 → 應用程式 →「助理」（或 Chrome）→ 通知，允許後回來。</p>`
+      : `<p><strong>🔕 App 通知已關閉</strong>，晨報和晚上回顧不會從 App 跳通知。</p><div class="chips"><button type="button" class="btn primary small" id="push-nudge-on">重新開啟通知</button><a class="btn ghost small" href="#/settings">設定</a></div>`;
+  const pinned = document.getElementById("pinned-alerts");
+  if (pinned) pinned.after(el);
+  else view.prepend(el);
+  document.getElementById("push-nudge-on")?.addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    try {
+      await enablePush(repo, { fresh: state === "dropped" });
+      setPushOff(false);
+      el.remove();
+      toast("通知已重新開啟");
+    } catch (e) {
+      toast(errorText(e), true);
+      ev.target.disabled = false;
+    }
+  });
 }
 
 // The brief and review put possible-scam mail in a yellow .scam-alert block;
@@ -2846,10 +2903,10 @@ async function renderPush() {
     }
     renderPush();
   };
-  document.getElementById("push-on")?.addEventListener("click", (ev) => run(ev.target, () => enablePush(repo), "通知已開啟"));
-  document.getElementById("push-renew")?.addEventListener("click", (ev) => run(ev.target, () => enablePush(repo, { fresh: true }), "通知已重新開啟"));
+  document.getElementById("push-on")?.addEventListener("click", (ev) => run(ev.target, () => enablePush(repo).then(() => setPushOff(false)), "通知已開啟"));
+  document.getElementById("push-renew")?.addEventListener("click", (ev) => run(ev.target, () => enablePush(repo, { fresh: true }).then(() => setPushOff(false)), "通知已重新開啟"));
   document.getElementById("push-off")?.addEventListener("click", (ev) => {
-    if (confirm("關閉這支手機的通知？")) run(ev.target, () => disablePush(repo), "通知已關閉");
+    if (confirm("關閉這支手機的通知？")) run(ev.target, () => disablePush(repo).then(() => setPushOff(true)), "通知已關閉");
   });
   document.getElementById("push-test")?.addEventListener("click", (ev) => run(ev.target, showLocalTest));
 }

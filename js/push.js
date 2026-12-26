@@ -44,6 +44,16 @@ export function listed(text, endpoint) {
   }
 }
 
+// What the today page should say about App notifications: "ok" (nothing),
+// "dropped" (the repo no longer lists this phone's subscription), "denied"
+// (permission blocked), "stale" (old key) or "off" (no subscription).
+// text is the repo's subscription list; undefined when it could not be read.
+export function nudgeKind({ sub, stale, permission, text }) {
+  if (sub) return text !== undefined && !listed(text, sub.endpoint) ? "dropped" : "ok";
+  if (permission === "denied") return "denied";
+  return stale ? "stale" : "off";
+}
+
 // Returns { sub, stale }: stale is true when the phone holds a subscription
 // for an old key and needs to subscribe again.
 export async function currentSubscription() {
