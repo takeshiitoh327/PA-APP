@@ -7,7 +7,7 @@ import path from "node:path";
 import { ROOT, assert, eq } from "../harness.mjs";
 import { buildEntryLine, parseEntryLine, addEntry, replaceEntry, parseMonth, setMood, formatDuration, parseDuration, EXERCISES } from "../../js/logfmt.js";
 import { parseClosed, setClosed } from "../../js/projects.js";
-import { listed, nudgeKind } from "../../js/push.js";
+import { listed, nudgeKind, taipeiStamp } from "../../js/push.js";
 import { addRepair, removeRepair, replaceRepair, parseRepairs, buildRepair, FIELDS } from "../../js/repairs.js";
 
 const RUNS = 300;
@@ -73,6 +73,14 @@ export default [
       eq(nudgeKind({ sub: null, stale: false, permission: "default", text: undefined }), "off", "permission reset");
       eq(nudgeKind({ sub: null, stale: false, permission: "denied", text: undefined }), "denied", "blocked");
       eq(nudgeKind({ sub: null, stale: true, permission: "granted", text: undefined }), "stale", "old key");
+    },
+  },
+  {
+    name: "push: receipt times show in Asia/Taipei",
+    run() {
+      eq(taipeiStamp("2026-12-26T12:35:10Z"), "12/26 20:35", "evening");
+      eq(taipeiStamp("2026-12-31T23:41:00Z"), "1/1 07:41", "crosses midnight and year");
+      eq(taipeiStamp("not a date"), "", "bad input");
     },
   },
   {

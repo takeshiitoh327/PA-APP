@@ -54,6 +54,27 @@ export function nudgeKind({ sub, stale, permission, text }) {
   return stale ? "stale" : "off";
 }
 
+// Receipt log kept by sw.js: newest first, at most 10.
+export const PUSH_LOG_CACHE = "pa-push-log";
+const PUSH_LOG_URL = "./__push-log__.json";
+
+// "2026-12-26T12:35:10Z" -> "12/26 20:35" (Asia/Taipei)
+export function taipeiStamp(iso) {
+  const d = new Date(new Date(iso).getTime() + 8 * 3600 * 1000);
+  if (isNaN(d)) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+
+export async function readReceipts() {
+  if (!("caches" in self)) return [];
+  const cache = await caches.open(PUSH_LOG_CACHE);
+  const res = await cache.match(PUSH_LOG_URL);
+  if (!res) return [];
+  const list = await res.json().catch(() => []);
+  return Array.isArray(list) ? list : [];
+}
+
 // Returns { sub, stale }: stale is true when the phone holds a subscription
 // for an old key and needs to subscribe again.
 export async function currentSubscription() {

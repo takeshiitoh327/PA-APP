@@ -30,9 +30,9 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V1.00";
+const APP_VERSION = "V1.01";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
-import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, nudgeKind, PUSH_PATH } from "./push.js";
+import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, nudgeKind, readReceipts, taipeiStamp, PUSH_PATH } from "./push.js";
 
 const TZ = "Asia/Taipei";
 const view = document.getElementById("view");
@@ -2791,6 +2791,8 @@ async function viewSettings(_, firstRun) {
     <h2>手機通知</h2>
     <p class="muted" id="push-status">檢查中…</p>
     <div class="form-actions" id="push-actions"></div>
+    <h3 class="push-log-h">最近收到的推播</h3>
+    <ul class="plain push-log" id="push-log"><li class="muted">讀取中…</li></ul>
   </section>` : ""}
   ${firstRun ? "" : gh}
   <section class="card md">
@@ -2860,7 +2862,19 @@ async function viewSettings(_, firstRun) {
   });
 }
 
+async function renderPushLog() {
+  const el = document.getElementById("push-log");
+  if (!el) return;
+  const list = await readReceipts().catch(() => []);
+  el.innerHTML = list.length
+    ? list
+        .map((r) => `<li>${esc(taipeiStamp(r.at))}　${esc(r.title || "")}${r.shown === false ? `　<span class="miss">沒有顯示${r.error ? `（${esc(r.error)}）` : ""}</span>` : ""}</li>`)
+        .join("")
+    : `<li class="muted">這支手機還沒有收到推播的紀錄（V1.01 起開始記錄）。</li>`;
+}
+
 async function renderPush() {
+  renderPushLog();
   const status = document.getElementById("push-status");
   const actions = document.getElementById("push-actions");
   if (!status) return;

@@ -231,6 +231,28 @@ export default [
     }
   ),
 
+  flow("settings: lists the pushes this phone received, newest first, in Asia/Taipei time", async (app) => {
+    await app.goto("#/settings");
+    await app.page.waitForSelector("#push-log");
+    await app.page.waitForFunction(() => !document.querySelector("#push-log").textContent.includes("讀取中"));
+    assert((await app.page.locator("#push-log").innerText()).includes("還沒有收到推播"), "empty log");
+    await app.page.evaluate(async () => {
+      const c = await caches.open("pa-push-log");
+      const list = [
+        { at: "2026-12-26T12:48:00Z", title: "🔔 測試通知", shown: true },
+        { at: "2026-12-25T23:41:00Z", title: "🌅 晨報 2026-12-26", shown: false, error: "no permission" },
+      ];
+      await c.put("./__push-log__.json", new Response(JSON.stringify(list)));
+    });
+    await app.goto("#/today");
+    await app.goto("#/settings");
+    await app.page.waitForFunction(() => document.querySelectorAll("#push-log li").length === 2);
+    const rows = await app.page.locator("#push-log li").allInnerTexts();
+    eq(rows[0].replace(/\s+/g, " "), "12/26 20:48 🔔 測試通知", "newest first, Taipei time");
+    assert(rows[1].includes("12/26 07:41") && rows[1].includes("沒有顯示（no permission）"), `not shown:\n${rows[1]}`);
+    eq(app.gh.puts.length, 0, "the log stays on the phone");
+  }),
+
   flow("today: no habits card without notes/habits.md", async (app) => {
     await app.goto("#/today");
     await app.page.waitForSelector("#sec-log");

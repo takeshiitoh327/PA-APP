@@ -1,7 +1,7 @@
 // Caches the app shell only. GitHub API responses (personal data) are never
 // cached here: requests to other origins pass straight through.
 
-const VERSION = "pa-app-V1.00";
+const VERSION = "pa-app-V1.01";
 const SHELL = [
   "./",
   "index.html",
@@ -36,7 +36,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== PUSH_LOG_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -58,6 +58,29 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+// Receipt log: every push that reaches this phone is noted (time, title,
+// whether it was shown), so the settings page can tell "never arrived" from
+// "arrived but not shown". Same format as addReceipt in js/push.js.
+const PUSH_LOG_CACHE = "pa-push-log";
+const PUSH_LOG_URL = "./__push-log__.json";
+
+async function logReceipt(entry) {
+  try {
+    const cache = await caches.open(PUSH_LOG_CACHE);
+    const old = await cache.match(PUSH_LOG_URL);
+    let list = [];
+    try {
+      list = old ? await old.json() : [];
+    } catch {
+      list = [];
+    }
+    const next = [entry, ...(Array.isArray(list) ? list : [])].slice(0, 10);
+    await cache.put(PUSH_LOG_URL, new Response(JSON.stringify(next), { headers: { "Content-Type": "application/json" } }));
+  } catch {
+    // the log is only a diagnostic
+  }
+}
+
 // Alerts sent by the scheduled brief and review (scripts/web_push.mjs).
 self.addEventListener("push", (event) => {
   let data = {};
@@ -66,15 +89,22 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { title: "個人助理", body: event.data ? event.data.text() : "" };
   }
+  const title = data.title || "個人助理";
+  const at = new Date().toISOString();
   event.waitUntil(
-    self.registration.showNotification(data.title || "個人助理", {
-      body: data.body || "",
-      icon: "icons/icon-192.png",
-      badge: "icons/badge-96.png",
-      tag: data.tag || "pa-alert",
-      renotify: true,
-      data: { url: data.url || "./#/today" },
-    })
+    self.registration
+      .showNotification(title, {
+        body: data.body || "",
+        icon: "icons/icon-192.png",
+        badge: "icons/badge-96.png",
+        tag: data.tag || "pa-alert",
+        renotify: true,
+        data: { url: data.url || "./#/today" },
+      })
+      .then(
+        () => logReceipt({ at, title, shown: true }),
+        (e) => logReceipt({ at, title, shown: false, error: String((e && e.message) || e) })
+      )
   );
 });
 

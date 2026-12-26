@@ -488,6 +488,9 @@ h3.sub { font-size: .9rem; margin: 14px 0 6px; color: var(--muted, #999); font-w
 .repair.editing .form-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
 /* Possible-scam block that the brief and review pin to the top. */
+.push-log-h { font-size: .95rem; margin: 14px 0 4px; }
+.push-log li { font-size: .9rem; margin: 3px 0; }
+.push-log .miss { color: var(--danger); }
 .push-nudge { border-left: 4px solid var(--accent); }
 .push-nudge p { margin: 0 0 6px; }
 .push-nudge .chips { margin-top: 8px; }
