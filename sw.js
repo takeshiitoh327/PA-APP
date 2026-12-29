@@ -1,7 +1,7 @@
 // Caches the app shell only. GitHub API responses (personal data) are never
 // cached here: requests to other origins pass straight through.
 
-const VERSION = "pa-app-V1.02";
+const VERSION = "pa-app-V1.03";
 const SHELL = [
   "./",
   "index.html",
@@ -64,7 +64,40 @@ self.addEventListener("fetch", (event) => {
 const PUSH_LOG_CACHE = "pa-push-log";
 const PUSH_LOG_URL = "./__push-log__.json";
 
+// A second copy lives in IndexedDB, in case something on the phone clears
+// Cache Storage (seen 2026-12-29/30). Same store as js/push.js.
+function diagDb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open("pa-diag", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+function diagTx(mode, fn) {
+  return diagDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction("kv", mode);
+        const req = fn(tx.objectStore("kv"));
+        tx.oncomplete = () => resolve(req && req.result);
+        tx.onerror = () => reject(tx.error);
+      })
+  );
+}
+
+async function logReceiptIdb(entry) {
+  try {
+    const list = (await diagTx("readonly", (st) => st.get("push-log"))) || [];
+    const next = [entry, ...(Array.isArray(list) ? list : [])].slice(0, 10);
+    await diagTx("readwrite", (st) => st.put(next, "push-log"));
+  } catch {
+    // diagnostic only
+  }
+}
+
 async function logReceipt(entry) {
+  await logReceiptIdb(entry);
   try {
     const cache = await caches.open(PUSH_LOG_CACHE);
     const old = await cache.match(PUSH_LOG_URL);

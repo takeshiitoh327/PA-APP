@@ -7,7 +7,7 @@ import path from "node:path";
 import { ROOT, assert, eq } from "../harness.mjs";
 import { buildEntryLine, parseEntryLine, addEntry, replaceEntry, parseMonth, setMood, formatDuration, parseDuration, EXERCISES } from "../../js/logfmt.js";
 import { parseClosed, setClosed } from "../../js/projects.js";
-import { listed, nudgeKind, taipeiStamp } from "../../js/push.js";
+import { listed, nudgeKind, taipeiStamp, mergeReceipts } from "../../js/push.js";
 import { addRepair, removeRepair, replaceRepair, parseRepairs, buildRepair, FIELDS } from "../../js/repairs.js";
 
 const RUNS = 300;
@@ -81,6 +81,18 @@ export default [
       eq(taipeiStamp("2026-12-26T12:35:10Z"), "12/26 20:35", "evening");
       eq(taipeiStamp("2026-12-31T23:41:00Z"), "1/1 07:41", "crosses midnight and year");
       eq(taipeiStamp("not a date"), "", "bad input");
+    },
+  },
+  {
+    name: "push: the two receipt copies merge without duplicates, newest first",
+    run() {
+      const a = { at: "2026-12-29T12:35:00Z", title: "🌙" };
+      const b = { at: "2026-12-29T23:41:00Z", title: "🌅" };
+      const c = { at: "2026-12-28T12:35:00Z", title: "🌙" };
+      eq(JSON.stringify(mergeReceipts([a, c], [b, a])), JSON.stringify([b, a, c]), "merged");
+      eq(mergeReceipts([], []).length, 0, "both empty");
+      const many = Array.from({ length: 12 }, (_, i) => ({ at: `2026-12-${String(i + 10)}T00:00:00Z`, title: "x" }));
+      eq(mergeReceipts(many, []).length, 10, "at most 10");
     },
   },
   {

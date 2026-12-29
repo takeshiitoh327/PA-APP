@@ -66,13 +66,87 @@ export function taipeiStamp(iso) {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-export async function readReceipts() {
+// IndexedDB "pa-diag" / store "kv": keys "push-log" (copy kept by sw.js)
+// and "mark" (storage marker). Same helpers as sw.js.
+function diagDb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open("pa-diag", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+function diagTx(mode, fn) {
+  return diagDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction("kv", mode);
+        const req = fn(tx.objectStore("kv"));
+        tx.oncomplete = () => resolve(req && req.result);
+        tx.onerror = () => reject(tx.error);
+      })
+  );
+}
+
+async function cacheReceipts() {
   if (!("caches" in self)) return [];
   const cache = await caches.open(PUSH_LOG_CACHE);
   const res = await cache.match(PUSH_LOG_URL);
   if (!res) return [];
   const list = await res.json().catch(() => []);
   return Array.isArray(list) ? list : [];
+}
+
+// Both copies merged (one may have been cleared), newest first, at most 10.
+export function mergeReceipts(a, b) {
+  const seen = new Set();
+  return [...a, ...b]
+    .filter((r) => r && r.at && !seen.has(r.at + "|" + r.title) && seen.add(r.at + "|" + r.title))
+    .sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0))
+    .slice(0, 10);
+}
+
+export async function readReceipts() {
+  const [a, b] = await Promise.all([
+    cacheReceipts().catch(() => []),
+    diagTx("readonly", (st) => st.get("push-log")).catch(() => []),
+  ]);
+  return mergeReceipts(a, Array.isArray(b) ? b : []);
+}
+
+// Storage markers: the first time each store is seen empty, it gets the
+// current time. A newer time on one store than the others means that store
+// was cleared then. Returns { cache, idb, local }: { at, fresh } or null.
+const MARK_URL = "./__mark__.json";
+export async function storageMarks(now = new Date().toISOString()) {
+  const one = async (read, write) => {
+    try {
+      const at = await read();
+      if (at) return { at, fresh: false };
+      await write(now);
+      return { at: now, fresh: true };
+    } catch {
+      return null;
+    }
+  };
+  const cache = () => caches.open(PUSH_LOG_CACHE);
+  return {
+    cache: await one(
+      async () => {
+        const r = await (await cache()).match(MARK_URL);
+        return r ? (await r.json()).at : null;
+      },
+      async (at) => (await cache()).put(MARK_URL, new Response(JSON.stringify({ at })))
+    ),
+    idb: await one(
+      () => diagTx("readonly", (st) => st.get("mark")),
+      (at) => diagTx("readwrite", (st) => st.put(at, "mark"))
+    ),
+    local: await one(
+      async () => localStorage.getItem("pa-mark"),
+      async (at) => localStorage.setItem("pa-mark", at)
+    ),
+  };
 }
 
 // Returns { sub, stale }: stale is true when the phone holds a subscription

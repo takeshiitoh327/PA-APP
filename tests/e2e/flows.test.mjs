@@ -251,6 +251,29 @@ export default [
     eq(rows[0].replace(/\s+/g, " "), "12/26 20:48 🔔 測試通知", "newest first, Taipei time");
     assert(rows[1].includes("12/26 07:41") && rows[1].includes("沒有顯示（no permission）"), `not shown:\n${rows[1]}`);
     await app.page.waitForFunction(() => document.getElementById("storage-status").textContent.startsWith("儲存："));
+    const marks = await app.page.locator("#storage-marks").innerText();
+    assert(/^儲存標記（建立時間）：Cache .+・IndexedDB .+・localStorage .+/.test(marks) && !marks.includes("讀不到"), `marks:\n${marks}`);
+    // Cache Storage cleared: the IndexedDB copy still lists the pushes, and only the Cache marker is new.
+    await app.page.evaluate(async () => {
+      await caches.delete("pa-push-log");
+      const db = await new Promise((r) => {
+        const q = indexedDB.open("pa-diag", 1);
+        q.onsuccess = () => r(q.result);
+      });
+      await new Promise((r) => {
+        const tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").put([{ at: "2026-12-29T12:35:00Z", title: "🌙 晚上回顧 2026-12-29", shown: true }], "push-log");
+        tx.objectStore("kv").put("2026-12-01T00:00:00Z", "mark");
+        tx.oncomplete = r;
+      });
+    });
+    await app.goto("#/today");
+    await app.goto("#/settings");
+    await app.page.waitForFunction(() => document.querySelectorAll("#push-log li").length === 1 && !document.querySelector("#push-log li.muted"));
+    eq((await app.page.locator("#push-log li").innerText()).replace(/\s+/g, " "), "12/29 20:35 🌙 晚上回顧 2026-12-29", "IndexedDB copy");
+    await app.page.waitForFunction(() => document.getElementById("storage-marks").textContent.includes("IndexedDB 12/1 08:00"));
+    const m2 = await app.page.locator("#storage-marks").innerText();
+    assert(/Cache [^・]*（剛建立）/.test(m2) && !/IndexedDB [^・]*（剛建立）/.test(m2), `only Cache is new:\n${m2}`);
     eq(app.gh.puts.length, 0, "the log stays on the phone");
   }),
 

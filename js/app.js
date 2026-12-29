@@ -30,9 +30,9 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V1.02";
+const APP_VERSION = "V1.03";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
-import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, nudgeKind, readReceipts, taipeiStamp, PUSH_PATH } from "./push.js";
+import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, nudgeKind, readReceipts, storageMarks, taipeiStamp, PUSH_PATH } from "./push.js";
 
 const TZ = "Asia/Taipei";
 const view = document.getElementById("view");
@@ -2794,6 +2794,7 @@ async function viewSettings(_, firstRun) {
     <h3 class="push-log-h">最近收到的推播</h3>
     <ul class="plain push-log" id="push-log"><li class="muted">讀取中…</li></ul>
     <p class="muted" id="storage-status"></p>
+    <p class="muted" id="storage-marks"></p>
   </section>` : ""}
   ${firstRun ? "" : gh}
   <section class="card md">
@@ -2875,8 +2876,20 @@ async function renderStorage() {
       : "儲存：這個瀏覽器不支援永久儲存";
 }
 
+// Shows when each store was first seen empty on this phone. A store whose
+// time is later than the others was cleared at about that time.
+async function renderMarks() {
+  const el = document.getElementById("storage-marks");
+  if (!el) return;
+  const m = await storageMarks().catch(() => null);
+  if (!m) return;
+  const part = (name, x) => `${name} ${x ? taipeiStamp(x.at) + (x.fresh ? "（剛建立）" : "") : "讀不到"}`;
+  el.textContent = `儲存標記（建立時間）：${part("Cache", m.cache)}・${part("IndexedDB", m.idb)}・${part("localStorage", m.local)}`;
+}
+
 async function renderPushLog() {
   renderStorage();
+  await renderMarks();
   const el = document.getElementById("push-log");
   if (!el) return;
   const list = await readReceipts().catch(() => []);
