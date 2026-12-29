@@ -30,7 +30,7 @@ import { FIELDS as REPAIR_FIELDS, parseRepairs, repairPath, addRepair } from "./
 import { probeHosts, todayWeather, savedWeather, isEvening, weatherLine, describe, locationPermission, diagnose, requestPositionNow, CITIES, placeSetting, savePlaceSetting, cwaKey, saveCwaKey } from "./weather.js";
 
 // Version shown to the user, V0.NN (V0.33 was v33).
-const APP_VERSION = "V1.01";
+const APP_VERSION = "V1.02";
 import { summarize, projectSummary, resolveRange, previousRange, openCommitments, addDays, daysBetween, sleepNights, sleepSummary, exerciseDays } from "./stats.js";
 import { pushSupported, currentSubscription, enablePush, disablePush, showLocalTest, listed, nudgeKind, readReceipts, taipeiStamp, PUSH_PATH } from "./push.js";
 
@@ -2793,6 +2793,7 @@ async function viewSettings(_, firstRun) {
     <div class="form-actions" id="push-actions"></div>
     <h3 class="push-log-h">最近收到的推播</h3>
     <ul class="plain push-log" id="push-log"><li class="muted">讀取中…</li></ul>
+    <p class="muted" id="storage-status"></p>
   </section>` : ""}
   ${firstRun ? "" : gh}
   <section class="card md">
@@ -2862,7 +2863,20 @@ async function viewSettings(_, firstRun) {
   });
 }
 
+async function renderStorage() {
+  const el = document.getElementById("storage-status");
+  if (!el) return;
+  const kept = await storageKept;
+  el.textContent =
+    kept === true
+      ? "儲存：永久 ✓（Chrome 清理空間時不會清掉這個 app 的資料）"
+      : kept === false
+      ? "儲存：一般（Chrome 沒有給永久儲存；空間不足或清理時，記錄和離線資料可能被清掉）"
+      : "儲存：這個瀏覽器不支援永久儲存";
+}
+
 async function renderPushLog() {
+  renderStorage();
   const el = document.getElementById("push-log");
   if (!el) return;
   const list = await readReceipts().catch(() => []);
@@ -2926,6 +2940,19 @@ async function renderPush() {
 }
 
 // ---------- boot ----------
+
+// Ask Chrome to keep this app's storage (push receipt log, offline queue,
+// service worker cache) when it clears space. Chrome decides without a prompt;
+// an installed app with notifications on is usually granted.
+async function keepStorage() {
+  if (!navigator.storage || !navigator.storage.persist) return null;
+  try {
+    return (await navigator.storage.persisted()) || (await navigator.storage.persist());
+  } catch {
+    return null;
+  }
+}
+const storageKept = keepStorage();
 
 document.getElementById("refresh").addEventListener("click", () => {
   cache.months.clear();

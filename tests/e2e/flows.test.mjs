@@ -250,6 +250,7 @@ export default [
     const rows = await app.page.locator("#push-log li").allInnerTexts();
     eq(rows[0].replace(/\s+/g, " "), "12/26 20:48 🔔 測試通知", "newest first, Taipei time");
     assert(rows[1].includes("12/26 07:41") && rows[1].includes("沒有顯示（no permission）"), `not shown:\n${rows[1]}`);
+    await app.page.waitForFunction(() => document.getElementById("storage-status").textContent.startsWith("儲存："));
     eq(app.gh.puts.length, 0, "the log stays on the phone");
   }),
 
